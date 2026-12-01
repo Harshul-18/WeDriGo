@@ -1,8 +1,16 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 
-const String _weatherEndpoint =
-    'https://fnsbxsrvsdsdojwe01-g3d8a4ajdmg4dtaw.westeurope-01.azurewebsites.net/api/timeseries/simulation/json';
+const String _weatherHost =
+    'https://fnsbxsrvsdsdojwe01-g3d8a4ajdmg4dtaw.westeurope-01.azurewebsites.net';
+const String _weatherPath = '/api/timeseries/simulation/json';
+
+/// The weather API sends no CORS headers, so browsers block direct calls.
+/// On web the request goes to the page's own origin instead, where the
+/// dev server forwards `/api/` to [_weatherHost] (see web_dev_config.yaml).
+Uri get _weatherEndpoint =>
+    kIsWeb ? Uri.base.resolve(_weatherPath) : Uri.parse('$_weatherHost$_weatherPath');
 
 const List<String> _weatherVariables = [
   'ws_100m',
@@ -36,7 +44,7 @@ Future<List<WeatherRow>> fetchWeather({
   try {
     final response = await httpClient
         .post(
-          Uri.parse(_weatherEndpoint),
+          _weatherEndpoint,
           headers: {'Content-Type': 'application/json'},
           body: jsonEncode({
             'from': from.toUtc().millisecondsSinceEpoch,
