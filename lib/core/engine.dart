@@ -113,6 +113,34 @@ class BufferCheck {
   bool get breachBefore => breach != null && breach!.time.isBefore(slot.start);
 }
 
+/// Variables whose limits the nearby weather check ignores: they change
+/// slowly or do not make the hours around a task unsafe. Temperature,
+/// relative humidity, dew point, ice accumulation and visibility; surface
+/// pressure, air density and radiation are not forecast variables yet.
+const Set<String> bufferIgnoredVariables = {
+  't_2m', // temperature
+  'r_50m', 'rh_2m', // relative humidity
+  'd_2m', // dew point
+  'ia_bld1', // icing accumulation
+  'vis', // visibility
+  'heat_index', // heat index (calculated from temperature and humidity)
+};
+
+/// [task] with only the limits the nearby weather check uses.
+TaskRule bufferRule(TaskRule task) => TaskRule(
+      id: task.id,
+      label: task.label,
+      role: task.role,
+      window: task.window,
+      limits: [
+        for (final l in task.limits)
+          if (!bufferIgnoredVariables.contains(l.variable) &&
+              !bufferIgnoredVariables.contains(l.sourceVariable))
+            l,
+      ],
+      settings: task.settings,
+    );
+
 /// Download time plus [managerForecastLeadTime].
 DateTime managerCutoff(DateTime downloadTime) => downloadTime.toUtc().add(managerForecastLeadTime);
 
@@ -198,6 +226,7 @@ Assessment assessManagerDay({
   if (first == null) return normal;
 
   final rule = task.organiserRule;
+  final nearbyRule = bufferRule(rule);
   final byTime = {for (final r in rows) r.time: r};
   final ok = suitableStepTimes(rows, rule);
 
@@ -215,7 +244,7 @@ Assessment assessManagerDay({
       }
     }
     if (!holds) continue;
-    final check = checkSlotBuffer(rowsByTime: byTime, task: rule, slot: slot, cutoff: cutoff);
+    final check = checkSlotBuffer(rowsByTime: byTime, task: nearbyRule, slot: slot, cutoff: cutoff);
     if (check.status == BufferStatus.breached) {
       rejected ??= check;
       continue;

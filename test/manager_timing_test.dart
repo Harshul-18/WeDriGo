@@ -135,6 +135,48 @@ void main() {
     });
   });
 
+  test('temperature, humidity and icing limits are ignored in the buffer', () {
+    final task = TaskRule(
+      id: 'mixed',
+      label: 'Mixed',
+      role: Role.manager,
+      window: const Duration(hours: 2),
+      limits: [
+        LimitRule(variable: 'wg_10m', op: Comparison.lt, threshold: 12, unit: 'm/s'),
+        LimitRule(variable: 't_2m', op: Comparison.gt, threshold: -10, unit: '°C'),
+        LimitRule(variable: 'r_50m', op: Comparison.lt, threshold: 95, unit: '%'),
+        LimitRule(variable: 'ia_bld1', op: Comparison.lt, threshold: 0.1, unit: 'kg/m²'),
+      ],
+    );
+    List<WeatherRow> rows({DateTime? cold, DateTime? gust}) => [
+          for (var i = 0; i <= 24 * 6; i++)
+            WeatherRow(time: _day.add(Duration(minutes: 10 * i)), values: {
+              'wg_10m': _day.add(Duration(minutes: 10 * i)) == gust ? 15 : 5,
+              't_2m': _day.add(Duration(minutes: 10 * i)) == cold ? -20 : 5,
+              'r_50m': _day.add(Duration(minutes: 10 * i)) == cold ? 99 : 50,
+              'ia_bld1': _day.add(Duration(minutes: 10 * i)) == cold ? 1 : 0,
+            }),
+        ];
+    Assessment assess(List<WeatherRow> r) => assessManagerDay(
+          rows: r,
+          task: task,
+          site: _site,
+          workStart: _at(7),
+          workEnd: _at(17),
+          required: const Duration(hours: 2),
+          cutoff: _day,
+        );
+
+    // Cold, humid and icy 1 h after the task: ignored, still Go at 07:00.
+    final a = assess(rows(cold: _at(10)));
+    expect(a.decision, Decision.go);
+    expect(a.buffer, isNull);
+    // During the task the normal check still applies.
+    expect(assess(rows(cold: _at(8))).decision, isNot(Decision.go));
+    // Gusts in the buffer still count.
+    expect(assess(rows(gust: _at(10))).decision, Decision.delay);
+  });
+
   test('firstMissingStep finds gaps', () {
     final rows = _rows()..removeWhere((r) => r.time == _at(20));
     final byTime = {for (final r in rows) r.time: r};
