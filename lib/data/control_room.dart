@@ -359,6 +359,14 @@ class ControlRoom extends ChangeNotifier {
     });
   }
 
+  /// A simulated SMS from the technician's phone, e.g. to their site
+  /// manager. Logged with its cost like the app's own SMS alerts.
+  Future<void> sendSms(String to, String text) async {
+    _log(AlertChannel.sms, 'To $to: $text', cost: smsPriceUsd);
+    notifyListeners();
+    await _save();
+  }
+
   void _log(AlertChannel channel, String text, {CheckIn? c, double cost = 0}) {
     _events.insert(0, AlertEvent(now, channel, text, checkInId: c?.id, costUsd: cost));
   }

@@ -43,6 +43,18 @@ class AppColors {
   static const noGoStrong = Color(0xFFB8261E);
   static const greyStrong = Color(0xFF5B5B63);
 
+  // Glare-proof status colours (strong light, reflections): a vivid fill
+  // with black text on it (8.3:1 to 14:1), and a true hue for icons on
+  // white (3.4:1 to 7.4:1; icons need 3:1). Orange, not brown.
+  static const goFill = Color(0xFF6FD889);
+  static const goIcon = Color(0xFF178A3A);
+  static const delayFill = Color(0xFFFFA43A);
+  static const delayIcon = Color(0xFFE06A00);
+  static const noGoFill = Color(0xFFFF7A6E);
+  static const noGoIcon = Color(0xFFD3241A);
+  static const greyFill = Color(0xFFD3D3DA);
+  static const greyIcon = Color(0xFF55555C);
+
   // Light tints of the same hues for cards that explain a status.
   static const goTint = Color(0xFFE7F4EA);
   static const delayTint = Color(0xFFFDF0E1);

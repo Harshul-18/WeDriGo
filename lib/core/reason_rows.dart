@@ -32,7 +32,11 @@ class ReasonRow {
   final String title;
   final String? detail;
 
-  const ReasonRow(this.kind, this.title, [this.detail]);
+  /// The part of [title] that carries the fact (e.g. "16.3 m/s"); the screen
+  /// colours it by [kind]. Null when nothing needs emphasis.
+  final String? emphasis;
+
+  const ReasonRow(this.kind, this.title, [this.detail, this.emphasis]);
 
   @override
   String toString() => detail == null ? title : '$title ($detail)';
@@ -77,24 +81,36 @@ String actionLine(Assessment a) {
 
 /// Title of the reason section for this decision.
 String reasonTitle(Assessment a) => switch (a.decision) {
-      Decision.go => a.caution ? 'What to watch' : 'Why you can work',
-      Decision.delay => 'Why not at ${formatClock(a.plannedStart)}',
-      Decision.noGo => 'Why it is not possible',
-    };
+  Decision.go => a.caution ? 'What to watch' : 'Why you can work',
+  Decision.delay => 'Why not at ${formatClock(a.plannedStart)}',
+  Decision.noGo => 'Why it is not possible',
+};
 
 ReasonRow _breachRow(LimitBreach b, DateTime at, DateTime ref) {
   final value = b.value;
-  final title = value == null
+  final shown = value == null
+      ? null
+      : '${formatNumber(value)}${b.rule.unitSuffix}';
+  final title = shown == null
       ? '${b.rule.label}: no forecast value'
-      : '${b.rule.label} ${formatNumber(value)}${b.rule.unitSuffix}';
-  return ReasonRow(ReasonKind.hazard, title, 'Limit ${plainLimit(b.rule)} · at ${_clockOn(at, ref)}');
+      : '${b.rule.label} $shown';
+  return ReasonRow(
+    ReasonKind.hazard,
+    title,
+    'Limit ${plainLimit(b.rule)} · at ${_clockOn(at, ref)}',
+    shown,
+  );
 }
 
-ReasonRow _watchRow(LimitMargin m) => ReasonRow(
-      ReasonKind.watch,
-      '${m.rule.label} up to ${formatNumber(m.worstValue)}${m.rule.unitSuffix}',
-      'Close to the limit (${plainLimit(m.rule)}) at ${formatClock(m.worstTime)}',
-    );
+ReasonRow _watchRow(LimitMargin m) {
+  final shown = '${formatNumber(m.worstValue)}${m.rule.unitSuffix}';
+  return ReasonRow(
+    ReasonKind.watch,
+    '${m.rule.label} up to $shown',
+    'Close to the limit (${plainLimit(m.rule)}) at ${formatClock(m.worstTime)}',
+    shown,
+  );
+}
 
 /// The value furthest past [rule] in the checked period, or null.
 double? _worstBreach(Assessment a, LimitRule rule) {
@@ -117,60 +133,82 @@ List<ReasonRow> reasonRows(Assessment a) {
   switch (a.decision) {
     case Decision.go:
       final slot = a.workSlot!;
-      rows.add(ReasonRow(
-        ReasonKind.ok,
-        'All ${a.task.limits.length} weather limits hold',
-        '${formatClock(slot.start)}–${_clockOn(slot.end, slot.start)}',
-      ));
+      rows.add(
+        ReasonRow(
+          ReasonKind.ok,
+          'All ${a.task.limits.length} weather limits hold',
+          '${formatClock(slot.start)}–${_clockOn(slot.end, slot.start)}',
+        ),
+      );
       final turn = a.windowEndBreach;
       // Only mention a change that comes within the working day.
-      if (turn != null && siteDay(turn.time) == siteDay(slot.start) && turn.breaches.isNotEmpty) {
+      if (turn != null &&
+          siteDay(turn.time) == siteDay(slot.start) &&
+          turn.breaches.isNotEmpty) {
         final b = turn.breaches.first;
-        rows.add(ReasonRow(
-          ReasonKind.info,
-          'Weather turns at ${formatClock(turn.time)}',
-          b.value == null
-              ? '${b.rule.label}: no forecast value'
-              : '${b.rule.label} ${formatNumber(b.value!)}${b.rule.unitSuffix}, limit ${plainLimit(b.rule)}',
-        ));
+        rows.add(
+          ReasonRow(
+            ReasonKind.info,
+            'Weather turns at ${formatClock(turn.time)}',
+            b.value == null
+                ? '${b.rule.label}: no forecast value'
+                : '${b.rule.label} ${formatNumber(b.value!)}${b.rule.unitSuffix}, limit ${plainLimit(b.rule)}',
+          ),
+        );
       }
       rows.addAll(a.tightMargins.map(_watchRow));
     case Decision.delay:
       final step = a.plannedBreach;
       if (step == null) {
-        rows.add(ReasonRow(
-          ReasonKind.info,
-          'The $need slot from ${formatClock(a.plannedStart)} does not fit',
-          'It runs past the checked period',
-        ));
+        rows.add(
+          ReasonRow(
+            ReasonKind.info,
+            'The $need slot from ${formatClock(a.plannedStart)} does not fit',
+            'It runs past the checked period',
+          ),
+        );
       } else {
-        rows.addAll(step.breaches.take(3).map((b) => _breachRow(b, step.time, a.plannedStart)));
+        rows.addAll(
+          step.breaches
+              .take(3)
+              .map((b) => _breachRow(b, step.time, a.plannedStart)),
+        );
       }
       final slot = a.workSlot!;
-      rows.add(ReasonRow(
-        ReasonKind.window,
-        'Next safe window',
-        '${_clockOn(slot.start, a.plannedStart)}–${_clockOn(slot.end, slot.start)}',
-      ));
+      rows.add(
+        ReasonRow(
+          ReasonKind.window,
+          'Next safe window',
+          '${_clockOn(slot.start, a.plannedStart)}–${_clockOn(slot.end, slot.start)}',
+        ),
+      );
       rows.addAll(a.tightMargins.map(_watchRow));
     case Decision.noGo:
       final longest = a.longestSafeStretch;
-      rows.add(ReasonRow(
-        ReasonKind.info,
-        'No safe $need window',
-        longest == Duration.zero
-            ? 'Not one safe 10-minute step until ${formatDayTime(a.periodEnd)}'
-            : 'Longest safe stretch: ${formatDuration(longest)}',
-      ));
+      rows.add(
+        ReasonRow(
+          ReasonKind.info,
+          'No safe $need window',
+          longest == Duration.zero
+              ? 'Not one safe 10-minute step until ${formatDayTime(a.periodEnd)}'
+              : 'Longest safe stretch: ${formatDuration(longest)}',
+        ),
+      );
       for (final e in a.breachTime.take(3)) {
         final worst = _worstBreach(a, e.key);
-        rows.add(ReasonRow(
-          ReasonKind.hazard,
-          worst == null
-              ? '${e.key.label}: no forecast value'
-              : '${e.key.label} up to ${formatNumber(worst)}${e.key.unitSuffix}',
-          'Limit ${plainLimit(e.key)} · broken for ${formatDuration(e.value)}',
-        ));
+        final shown = worst == null
+            ? null
+            : '${formatNumber(worst)}${e.key.unitSuffix}';
+        rows.add(
+          ReasonRow(
+            ReasonKind.hazard,
+            shown == null
+                ? '${e.key.label}: no forecast value'
+                : '${e.key.label} up to $shown',
+            'Limit ${plainLimit(e.key)} · broken for ${formatDuration(e.value)}',
+            shown,
+          ),
+        );
       }
   }
   return rows;

@@ -50,6 +50,9 @@ void main() {
     final hazard = rows.firstWhere((r) => r.kind == ReasonKind.hazard);
     expect(hazard.title, contains('15 m/s'));
     expect(hazard.detail, contains('Limit below 12 m/s'));
+    // The value that breaks the limit is marked for colouring.
+    expect(hazard.emphasis, '15 m/s');
+    expect(hazard.title, contains(hazard.emphasis!));
     expect(rows.any((r) => r.kind == ReasonKind.window && r.title == 'Next safe window'), isTrue);
     expect(reasonTitle(a), startsWith('Why not at '));
   });
@@ -70,6 +73,7 @@ void main() {
     expect(a.caution, isTrue);
     final rows = reasonRows(a);
     expect(rows.any((r) => r.kind == ReasonKind.watch && r.title.contains('11.5')), isTrue);
+    expect(rows.firstWhere((r) => r.kind == ReasonKind.watch).emphasis, '11.5 m/s');
     expect(reasonTitle(a), 'What to watch');
     for (final r in rows) {
       expect(r.toString(), isNot(contains('must be down')));

@@ -1,7 +1,7 @@
 import 'dart:async';
-import 'dart:ui' as ui show ImageFilter;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show OrdinalSortKey;
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -24,38 +24,38 @@ import 'settings_screen.dart';
 enum WorkStatus {
   none(
     'No task selected',
-    AppColors.greyStrong,
-    AppColors.greyTint,
+    AppColors.greyIcon,
+    AppColors.greyFill,
     Icons.touch_app_outlined,
   ),
   checking(
     'Checking…',
-    AppColors.greyStrong,
-    AppColors.greyTint,
+    AppColors.greyIcon,
+    AppColors.greyFill,
     Icons.hourglass_top_rounded,
   ),
   unknown(
     'Cannot check',
-    AppColors.greyStrong,
-    AppColors.greyTint,
+    AppColors.greyIcon,
+    AppColors.greyFill,
     Icons.cloud_off_rounded,
   ),
   ok(
     'You can work',
-    AppColors.goStrong,
-    AppColors.goTint,
+    AppColors.goIcon,
+    AppColors.goFill,
     Icons.check_circle_rounded,
   ),
   careful(
     'Need to be careful',
-    AppColors.delayStrong,
-    AppColors.delayTint,
+    AppColors.delayIcon,
+    AppColors.delayFill,
     Icons.warning_rounded,
   ),
   danger(
     'Danger',
-    AppColors.noGoStrong,
-    AppColors.noGoTint,
+    AppColors.noGoIcon,
+    AppColors.noGoFill,
     Icons.dangerous_rounded,
   );
 
@@ -267,145 +267,211 @@ class _TechnicianPlanScreenState extends State<TechnicianPlanScreen> {
       _ => _checkedLabel,
     };
 
+    final busy = _checking && (_slow || _assessment == null);
+    final danger = status == WorkStatus.danger && _assessment != null;
+
+    final ({String label, IconData icon, VoidCallback? onTap})?
+    primary = switch (status) {
+      WorkStatus.unknown => (
+        label: 'Try again',
+        icon: Icons.refresh_rounded,
+        onTap: _check,
+      ),
+      WorkStatus.danger => (
+        label: 'Find the next safe day',
+        icon: Icons.event_available_rounded,
+        onTap: _searching ? null : () => _findNextSafeDay(app),
+      ),
+      _ when suggested != null => (
+        label:
+            'Start at ${formatMinutes(suggested.minutes)}'
+            '${suggested.day == f.day ? '' : ', ${formatRelativeDay(suggested.day, app.clock.today)}'}',
+        icon: Icons.schedule_rounded,
+        onTap: () => _change(() {
+          f.day = suggested.day;
+          f.startMinutes = suggested.minutes;
+        }),
+      ),
+      _ => null,
+    };
+
     return Scaffold(
-      body: Column(
+      // The status card is painted last (on top) but read first: screen
+      // readers announce the verdict before the form.
+      body: Stack(
         children: [
-          _TopBar(
-            onSettings: () => Navigator.of(
-              context,
-              rootNavigator: true,
-            ).push(MaterialPageRoute(builder: (_) => const SettingsScreen())),
-            onLongPress: () => showDemoPanel(context),
-          ),
-          Expanded(
-            child: Stack(
+          Semantics(
+            sortKey: const OrdinalSortKey(1),
+            child: Column(
               children: [
-                CustomScrollView(
-                  slivers: [
-                    SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(
-                        AppSizes.page,
-                        0,
-                        AppSizes.page,
-                        // Room to scroll the last item up above the status card.
-                        320,
+                _TopBar(
+                  onSettings: () =>
+                      Navigator.of(context, rootNavigator: true).push(
+                        MaterialPageRoute(
+                          builder: (_) => const SettingsScreen(),
+                        ),
                       ),
-                      sliver: SliverList.list(
-                        children: [
-                          const SizedBox(height: 16),
-                          InsetCard(
-                            children: [
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                  16,
-                                  12,
-                                  16,
-                                  8,
-                                ),
-                                child: DropdownMenu<String>(
-                                  key: const ValueKey('task-dropdown'),
-                                  initialSelection: _taskId,
-                                  hintText: 'Select a task',
-                                  label: const Text('Task'),
-                                  expandedInsets: EdgeInsets.zero,
-                                  textStyle: AppText.body,
-                                  dropdownMenuEntries: [
-                                    for (final t in app.technicianTasks)
-                                      DropdownMenuEntry(
-                                        value: t.id,
-                                        label: t.label,
-                                        labelWidget: _TaskEntry(
-                                          t.label,
-                                          needsText(t),
+                  onLongPress: () => showDemoPanel(context),
+                ),
+                Expanded(
+                  child: CustomScrollView(
+                    slivers: [
+                      SliverPadding(
+                        padding: const EdgeInsets.fromLTRB(
+                          AppSizes.page,
+                          0,
+                          AppSizes.page,
+                          // Room to scroll the last item up above the status card.
+                          320,
+                        ),
+                        sliver: SliverList.list(
+                          children: [
+                            const SizedBox(height: 16),
+                            InsetCard(
+                              children: [
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    16,
+                                    12,
+                                    16,
+                                    8,
+                                  ),
+                                  child: DropdownMenu<String>(
+                                    key: const ValueKey('task-dropdown'),
+                                    initialSelection: _taskId,
+                                    hintText: 'Select a task',
+                                    label: const Text('Task'),
+                                    expandedInsets: EdgeInsets.zero,
+                                    textStyle: AppText.body,
+                                    dropdownMenuEntries: [
+                                      for (final t in app.technicianTasks)
+                                        DropdownMenuEntry(
+                                          value: t.id,
+                                          label: t.label,
+                                          labelWidget: _TaskEntry(
+                                            t.label,
+                                            needsText(t),
+                                          ),
                                         ),
-                                      ),
-                                  ],
-                                  onSelected: (id) {
-                                    if (id != null) _chooseTask(id);
-                                  },
+                                    ],
+                                    onSelected: (id) {
+                                      if (id != null) _chooseTask(id);
+                                    },
+                                  ),
                                 ),
-                              ),
-                              FormRow(
-                                'Site',
-                                trailing: SiteMenu(
-                                  siteId: f.siteId,
-                                  onChanged: (id) =>
-                                      _change(() => app.changeSite(id)),
+                                FormRow(
+                                  'Site',
+                                  trailing: SiteMenu(
+                                    siteId: f.siteId,
+                                    onChanged: (id) =>
+                                        _change(() => app.changeSite(id)),
+                                  ),
                                 ),
-                              ),
-                              FormRow(
-                                'Start',
-                                detail: 'Local time',
-                                trailing: PickerPill(
-                                  key: const ValueKey('start-picker'),
-                                  '${formatRelativeDay(f.day, app.clock.today)}, ${formatMinutes(f.startMinutes)}',
-                                  onTap: () => _pickStart(app),
+                                FormRow(
+                                  'Start',
+                                  detail: 'Local time',
+                                  trailing: PickerPill(
+                                    key: const ValueKey('start-picker'),
+                                    '${formatRelativeDay(f.day, app.clock.today)}, ${formatMinutes(f.startMinutes)}',
+                                    onTap: () => _pickStart(app),
+                                  ),
                                 ),
+                              ],
+                            ),
+                            if (task != null) SectionFooter(needsText(task)),
+                            // Nothing to explain until a task is chosen.
+                            if (status != WorkStatus.none) ...[
+                              const SizedBox(height: 16),
+                              _ReasonCard(
+                                key: const ValueKey('reason-card'),
+                                status: status,
+                                assessment: status.isVerdict
+                                    ? _assessment
+                                    : null,
+                                serverText:
+                                    _reason?.source == ReasonSource.endpoint
+                                    ? _reason!.text
+                                    : null,
+                                message: switch (status) {
+                                  WorkStatus.checking =>
+                                    'Checking the forecast for ${_formLabel(app)}…',
+                                  WorkStatus.unknown =>
+                                    _error ?? 'The check did not finish.',
+                                  _ => null,
+                                },
                               ),
                             ],
-                          ),
-                          if (task != null) SectionFooter(needsText(task)),
-                          // Nothing to explain until a task is chosen.
-                          if (status != WorkStatus.none) ...[
-                            const SizedBox(height: 16),
-                            _ReasonCard(
-                              key: const ValueKey('reason-card'),
-                              status: status,
-                              assessment: status.isVerdict ? _assessment : null,
-                              serverText:
-                                  _reason?.source == ReasonSource.endpoint
-                                  ? _reason!.text
-                                  : null,
-                              message: switch (status) {
-                                WorkStatus.checking =>
-                                  'Checking the forecast for ${_formLabel(app)}…',
-                                WorkStatus.unknown =>
-                                  _error ?? 'The check did not finish.',
-                                _ => null,
-                              },
-                            ),
                           ],
-                        ],
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-                // Floats at the bottom like Signal's donation sheet, over the
-                // scrolling content, but it cannot be swiped away or closed.
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  child: _StatusSheet(
-                    status: status,
-                    action: _action,
-                    context: contextLine,
-                    busy: _checking && (_slow || _assessment == null),
-                    buttonLabel: status == WorkStatus.unknown
-                        ? 'Try again'
-                        : suggested == null
-                        ? null
-                        : 'Start at ${formatMinutes(suggested.minutes)}'
-                              '${suggested.day == f.day ? '' : ', ${formatRelativeDay(suggested.day, app.clock.today)}'}',
-                    buttonIcon: status == WorkStatus.unknown
-                        ? Icons.refresh_rounded
-                        : Icons.schedule_rounded,
-                    onButton: status == WorkStatus.unknown
-                        ? _check
-                        : suggested == null
-                        ? null
-                        : () => _change(() {
-                            f.day = suggested.day;
-                            f.startMinutes = suggested.minutes;
-                          }),
+                    ],
                   ),
                 ),
               ],
             ),
           ),
+          // Floats at the bottom like Signal's donation sheet, over the
+          // scrolling content, but it cannot be swiped away or closed.
+          // Hidden until a task is chosen: there is nothing to judge yet.
+          if (status != WorkStatus.none)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: Semantics(
+                sortKey: const OrdinalSortKey(0),
+                child: _StatusSheet(
+                  status: status,
+                  action: _action,
+                  context: contextLine,
+                  busy: busy || _searching,
+                  buttonLabel: primary?.label,
+                  buttonIcon: primary?.icon ?? Icons.schedule_rounded,
+                  onButton: primary?.onTap,
+                  secondaryLabel: danger ? 'Tell ${app.managerName}' : null,
+                  onSecondary: danger ? () => _tellManager(app) : null,
+                  onExplain: () => showVerdictHelp(context),
+                ),
+              ),
+            ),
         ],
       ),
     );
+  }
+
+  bool _searching = false;
+
+  /// Danger: moves the start to the first safe slot on a later day.
+  Future<void> _findNextSafeDay(AppState app) async {
+    setState(() => _searching = true);
+    try {
+      final slot = await app.findNextSafeSlot();
+      if (!mounted) return;
+      if (slot == null) {
+        showToast(
+          context,
+          'No safe slot in the next days between 07:00 and 19:00.',
+        );
+        return;
+      }
+      _change(() {
+        app.tech.day = siteDay(slot.start);
+        app.tech.startMinutes = siteMinutes(slot.start);
+      });
+    } catch (e) {
+      if (mounted) showToast(context, describeCheckError(e));
+    } finally {
+      if (mounted) setState(() => _searching = false);
+    }
+  }
+
+  /// Danger: simulated SMS to the site manager chosen in setup.
+  Future<void> _tellManager(AppState app) async {
+    final a = _assessment;
+    if (a == null) return;
+    await app.tellManager(a);
+    if (mounted)
+      showToast(context, 'SMS sent to ${app.managerName} (simulated).');
   }
 }
 
@@ -432,9 +498,9 @@ class _ReasonCard extends StatelessWidget {
   });
 
   static Color _rowColor(ReasonKind k, WorkStatus s) => switch (k) {
-    ReasonKind.ok => AppColors.goStrong,
-    ReasonKind.hazard => AppColors.noGoStrong,
-    ReasonKind.watch => AppColors.delayStrong,
+    ReasonKind.ok => AppColors.goIcon,
+    ReasonKind.hazard => AppColors.noGoIcon,
+    ReasonKind.watch => AppColors.delayIcon,
     ReasonKind.window || ReasonKind.info => s.color,
   };
 
@@ -501,7 +567,7 @@ class _ReasonCard extends StatelessWidget {
             child: FilledButton.icon(
               key: const ValueKey('use-suggested'),
               style: FilledButton.styleFrom(
-                backgroundColor: status.color,
+                backgroundColor: AppColors.text,
                 foregroundColor: Colors.white,
                 minimumSize: const Size.fromHeight(AppSizes.touch),
                 textStyle: AppText.headline.copyWith(
@@ -522,7 +588,10 @@ class _ReasonCard extends StatelessWidget {
       curve: Curves.easeOutCubic,
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
       decoration: BoxDecoration(
-        color: a == null ? AppColors.card : status.tint,
+        // White like the form card: the status card below is the one
+        // coloured block; here colour marks only the facts.
+        color: AppColors.card,
+        border: Border.all(color: AppColors.cardBorder),
         borderRadius: BorderRadius.circular(AppSizes.cardRadius),
       ),
       child: AnimatedSwitcher(
@@ -544,6 +613,36 @@ class _ReasonCard extends StatelessWidget {
 }
 
 /// One reason row: icon, a short fact, and a quieter detail line.
+/// [text] with its [part] marked like a highlighter in [highlight] (the value
+/// that breaks or nears a limit), in bold black so it stays readable in
+/// glare. Plain text when there is nothing to emphasise.
+Widget _emphasised(
+  String text,
+  String? part,
+  TextStyle style,
+  Color highlight,
+) {
+  final at = part == null ? -1 : text.indexOf(part);
+  if (at < 0) return Text(text, style: style);
+  return Text.rich(
+    TextSpan(
+      style: style,
+      children: [
+        TextSpan(text: text.substring(0, at)),
+        TextSpan(
+          text: part,
+          style: TextStyle(
+            color: AppColors.text,
+            fontWeight: FontWeight.w800,
+            backgroundColor: highlight,
+          ),
+        ),
+        TextSpan(text: text.substring(at + part!.length)),
+      ],
+    ),
+  );
+}
+
 class _Row extends StatelessWidget {
   final ReasonRow row;
   final Color color;
@@ -561,12 +660,18 @@ class _Row extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
+            _emphasised(
               row.title,
-              style: AppText.headline.copyWith(
+              row.emphasis,
+              AppText.headline.copyWith(
                 height: 1.3,
                 fontFeatures: tabularFigures,
               ),
+              switch (row.kind) {
+                ReasonKind.hazard => AppColors.noGoFill,
+                ReasonKind.watch => AppColors.delayFill,
+                _ => AppColors.goFill,
+              },
             ),
             if (row.detail != null)
               Padding(
@@ -648,13 +753,14 @@ class _TopBar extends StatelessWidget {
                   padding: const EdgeInsets.all(4),
                   child: CircleAvatar(
                     radius: 20,
-                    backgroundColor: AppColors.goTint,
-                    foregroundColor: AppColors.goStrong,
+                    // Neutral: green, amber and red mean status only.
+                    backgroundColor: AppColors.tabBar,
+                    foregroundColor: AppColors.text,
                     child: Text(
                       _initials(name),
                       style: AppText.callout.copyWith(
                         fontWeight: FontWeight.w700,
-                        color: AppColors.goStrong,
+                        color: AppColors.text,
                       ),
                     ),
                   ),
@@ -708,7 +814,16 @@ class _StatusSheet extends StatelessWidget {
   final bool busy;
   final String? buttonLabel;
   final IconData buttonIcon;
+
+  /// Null keeps the button visible but disabled (e.g. while searching).
   final VoidCallback? onButton;
+
+  /// A quieter second action under the button (Danger: tell the manager).
+  final String? secondaryLabel;
+  final VoidCallback? onSecondary;
+
+  /// Tapping the card explains the three verdicts.
+  final VoidCallback onExplain;
 
   const _StatusSheet({
     required this.status,
@@ -718,6 +833,9 @@ class _StatusSheet extends StatelessWidget {
     required this.buttonLabel,
     required this.buttonIcon,
     required this.onButton,
+    required this.onExplain,
+    this.secondaryLabel,
+    this.onSecondary,
   });
 
   @override
@@ -726,7 +844,7 @@ class _StatusSheet extends StatelessWidget {
     final swapDuration = reduceMotion
         ? Duration.zero
         : const Duration(milliseconds: 280);
-    final hasButton = buttonLabel != null && onButton != null;
+    final hasButton = buttonLabel != null;
     // Floating card: tinted with the status, rounded on all sides, with a
     // small gap above the tab bar.
     return Padding(
@@ -738,148 +856,251 @@ class _StatusSheet extends StatelessWidget {
         curve: Curves.easeOutCubic,
         key: const ValueKey('status-sheet'),
         clipBehavior: Clip.antiAlias,
-        // See-through tint over a blur: the page shows through as it
-        // scrolls behind, while the text on the card stays readable.
+        // Solid status colour right up to a clear black outline: no
+        // transparency, fade or blur.
         decoration: BoxDecoration(
-          color: status.tint.withValues(alpha: 0.8),
+          color: status.tint,
           borderRadius: BorderRadius.circular(28),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x1A000000),
-              offset: Offset(0, 4),
-              blurRadius: 20,
-            ),
-          ],
+          border: Border.all(color: AppColors.text, width: 2),
         ),
-        child: BackdropFilter(
-          filter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-          child: Stack(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
-                child: Semantics(
-                  liveRegion: true,
-                  label: '${status.text}. $action',
-                  child: AnimatedSwitcher(
-                    duration: swapDuration,
-                    switchInCurve: Curves.easeOutCubic,
-                    switchOutCurve: Curves.easeInCubic,
-                    layoutBuilder: (current, previous) => Stack(
-                      alignment: Alignment.topCenter,
-                      children: [...previous, ?current],
-                    ),
-                    transitionBuilder: (child, animation) => FadeTransition(
-                      opacity: animation,
-                      child: reduceMotion
-                          ? child
-                          : SlideTransition(
-                              position: Tween(
-                                begin: const Offset(0, 0.06),
-                                end: Offset.zero,
-                              ).animate(animation),
-                              child: child,
-                            ),
-                    ),
-                    child: Column(
-                      key: ValueKey('${status.name}|$action|$buttonLabel'),
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        // The "illustration": the status icon on its tint.
-                        Center(
-                          child: Container(
-                            width: 72,
-                            height: 72,
-                            decoration: BoxDecoration(
-                              color: AppColors.card,
-                              shape: BoxShape.circle,
-                            ),
-                            child: Icon(
-                              status.icon,
-                              size: 44,
-                              color: status.color,
-                            ),
+        child: Stack(
+          children: [
+            Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                key: const ValueKey('status-card-tap'),
+                onTap: onExplain,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+                  child: Semantics(
+                    liveRegion: true,
+                    hint: 'Tap to see what the verdicts mean',
+                    label: '${status.text}. $action',
+                    child: AnimatedSwitcher(
+                      duration: swapDuration,
+                      switchInCurve: Curves.easeOutCubic,
+                      switchOutCurve: Curves.easeInCubic,
+                      layoutBuilder: (current, previous) => Stack(
+                        alignment: Alignment.topLeft,
+                        children: [...previous, ?current],
+                      ),
+                      transitionBuilder: (child, animation) => FadeTransition(
+                        opacity: animation,
+                        child: reduceMotion
+                            ? child
+                            : SlideTransition(
+                                position: Tween(
+                                  begin: const Offset(0, 0.06),
+                                  end: Offset.zero,
+                                ).animate(animation),
+                                child: child,
+                              ),
+                      ),
+                      child: Column(
+                        key: ValueKey('${status.name}|$action|$buttonLabel'),
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          // The status icon in a white circle, left of the
+                          // verdict.
+                          Row(
+                            children: [
+                              Container(
+                                width: 56,
+                                height: 56,
+                                decoration: const BoxDecoration(
+                                  color: AppColors.card,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: Icon(
+                                  status.icon,
+                                  size: 34,
+                                  color: status.color,
+                                ),
+                              ),
+                              const SizedBox(width: 14),
+                              // Right padding keeps clear of the info icon.
+                              Expanded(
+                                child: Padding(
+                                  padding: const EdgeInsets.only(right: 20),
+                                  child: _Verdict(status),
+                                ),
+                              ),
+                            ],
                           ),
-                        ),
-                        const SizedBox(height: 12),
-                        _Verdict(status),
-                        const SizedBox(height: 6),
-                        Text(
-                          action,
-                          key: const ValueKey('action-line'),
-                          textAlign: TextAlign.center,
-                          style: AppText.headline.copyWith(
-                            height: 1.25,
-                            fontFeatures: tabularFigures,
-                          ),
-                        ),
-                        if (context.isNotEmpty) ...[
-                          const SizedBox(height: 4),
+                          const SizedBox(height: 10),
                           Text(
-                            context,
-                            textAlign: TextAlign.center,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppText.footnote.copyWith(
-                              fontWeight: FontWeight.w500,
+                            action,
+                            key: const ValueKey('action-line'),
+                            style: AppText.headline.copyWith(
+                              height: 1.25,
                               fontFeatures: tabularFigures,
                             ),
                           ),
-                        ],
-                        if (hasButton) ...[
-                          const SizedBox(height: 16),
-                          FilledButton.icon(
-                            key: ValueKey(
-                              status == WorkStatus.unknown
-                                  ? 'retry-button'
-                                  : 'use-suggested',
-                            ),
-                            style: FilledButton.styleFrom(
-                              backgroundColor: status.color,
-                              foregroundColor: Colors.white,
-                              minimumSize: const Size.fromHeight(
-                                AppSizes.buttonHeight,
-                              ),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(
-                                  AppSizes.buttonRadius,
-                                ),
-                              ),
-                              textStyle: AppText.headline.copyWith(
+                          if (context.isNotEmpty) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              context,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppText.footnote.copyWith(
+                                // Black, not grey: grey is only 4.3:1 on red.
+                                color: AppColors.text,
+                                fontWeight: FontWeight.w500,
                                 fontFeatures: tabularFigures,
                               ),
                             ),
-                            onPressed: onButton,
-                            icon: Icon(buttonIcon),
-                            label: Text(buttonLabel!),
-                          ),
+                          ],
+                          if (hasButton) ...[
+                            const SizedBox(height: 16),
+                            FilledButton.icon(
+                              key: ValueKey(switch (status) {
+                                WorkStatus.unknown => 'retry-button',
+                                WorkStatus.danger => 'next-safe-day',
+                                _ => 'use-suggested',
+                              }),
+                              style: FilledButton.styleFrom(
+                                // Black: readable on every fill in glare.
+                                backgroundColor: AppColors.text,
+                                foregroundColor: Colors.white,
+                                disabledBackgroundColor: AppColors.text
+                                    .withValues(alpha: 0.5),
+                                disabledForegroundColor: Colors.white,
+                                minimumSize: const Size.fromHeight(
+                                  AppSizes.buttonHeight,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(
+                                    AppSizes.buttonRadius,
+                                  ),
+                                ),
+                                textStyle: AppText.headline.copyWith(
+                                  fontFeatures: tabularFigures,
+                                ),
+                              ),
+                              onPressed: onButton,
+                              icon: Icon(buttonIcon),
+                              label: Text(buttonLabel!),
+                            ),
+                          ],
+                          if (secondaryLabel != null &&
+                              onSecondary != null) ...[
+                            const SizedBox(height: 4),
+                            TextButton.icon(
+                              key: const ValueKey('tell-manager'),
+                              style: TextButton.styleFrom(
+                                foregroundColor: AppColors.text,
+                                minimumSize: const Size.fromHeight(
+                                  AppSizes.touch,
+                                ),
+                                textStyle: AppText.headline,
+                              ),
+                              onPressed: onSecondary,
+                              icon: const Icon(Icons.sms_outlined),
+                              label: Text(secondaryLabel!),
+                            ),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
                   ),
                 ),
               ),
-              // Line along the top edge while a slow check runs; it only exists
-              // while busy, so nothing animates when idle.
-              if (busy)
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  top: 0,
-                  child: LinearProgressIndicator(
-                    key: const ValueKey('checking-progress'),
-                    minHeight: 4,
-                    color: status.color,
-                    backgroundColor: status.color.withValues(alpha: 0.2),
-                  ),
+            ),
+            // A small cue that the card can be tapped for an explanation.
+            Positioned(
+              top: 14,
+              right: 14,
+              child: ExcludeSemantics(
+                child: Icon(
+                  Icons.info_outline_rounded,
+                  size: 22,
+                  color: AppColors.text,
                 ),
-            ],
-          ),
+              ),
+            ),
+            // Line along the top edge while a slow check runs; it only exists
+            // while busy, so nothing animates when idle.
+            if (busy)
+              Positioned(
+                left: 0,
+                right: 0,
+                top: 0,
+                child: LinearProgressIndicator(
+                  key: const ValueKey('checking-progress'),
+                  minHeight: 4,
+                  color: AppColors.text,
+                  backgroundColor: AppColors.text.withValues(alpha: 0.2),
+                ),
+              ),
+          ],
         ),
       ),
     );
   }
 }
+
+/// Explains the three verdicts, one line each. Opened by tapping the status
+/// card.
+Future<void> showVerdictHelp(BuildContext context) =>
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      // Grows with long text or large system font, and scrolls when needed.
+      isScrollControlled: true,
+      backgroundColor: AppColors.card,
+      builder: (context) => SafeArea(
+        child: SingleChildScrollView(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('What the verdicts mean', style: AppText.title3),
+                const SizedBox(height: 16),
+                for (final (s, text) in [
+                  (
+                    WorkStatus.ok,
+                    'Every weather limit holds for the whole task.',
+                  ),
+                  (
+                    WorkStatus.careful,
+                    'Start later than planned, or a value is close to its limit. The line under the verdict says which.',
+                  ),
+                  (
+                    WorkStatus.danger,
+                    'No safe window for this task in the next 24 hours.',
+                  ),
+                ]) ...[
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(s.icon, size: 28, color: s.color),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(s.text, style: AppText.headline),
+                            const SizedBox(height: 2),
+                            Text(
+                              text,
+                              style: AppText.subhead.copyWith(height: 1.35),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
 
 /// The verdict as the sheet's heading, sized to fit one line on a narrow phone.
 class _Verdict extends StatelessWidget {
@@ -889,17 +1110,18 @@ class _Verdict extends StatelessWidget {
   @override
   Widget build(BuildContext context) => FittedBox(
     fit: BoxFit.scaleDown,
+    alignment: Alignment.centerLeft,
     child: Text(
       status.text,
       key: const ValueKey('status-text'),
-      textAlign: TextAlign.center,
       style: TextStyle(
         fontFamily: 'Inter',
         fontSize: 34,
         fontWeight: FontWeight.w700,
         letterSpacing: -0.5,
         height: 1.1,
-        color: status.color,
+        // Black on the vivid fill: the most readable pairing in glare.
+        color: AppColors.text,
       ),
     ),
   );

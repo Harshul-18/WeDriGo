@@ -403,6 +403,61 @@ class AppState extends ChangeNotifier {
     return checkTechnicianForm();
   }
 
+  /// Working hours the next-safe-day search looks in (local time). The
+  /// 7-day rescheduleSlot search does not avoid nights; this one does.
+  static const _searchFrom = 7 * 60;
+  static const _searchUntil = 19 * 60;
+
+  /// The first slot after [tech]'s day, within working hours, where the task
+  /// fits under the same limits that decide the verdict. Only days the start
+  /// picker offers. Null when none.
+  Future<TimeSlot?> findNextSafeSlot() async {
+    final site = siteById(tech.siteId);
+    final task = rules.tasks[tech.taskId]!;
+    final need = task.window ?? const Duration(hours: 8);
+    final days = [for (final d in pickerDays(site)) if (d.isAfter(tech.day)) d];
+    if (days.isEmpty) return null;
+    final snapshot = await loadForecast(
+      site: site,
+      from: siteTimeToUtc(days.first, _searchFrom),
+      to: siteTimeToUtc(days.last, _searchUntil),
+      variables: rules.variables,
+      cache: cache,
+    );
+    final ok = suitableStepTimes(snapshot.rows, task.organiserRule);
+    for (final day in days) {
+      final slot = earliestSlot(
+        okTimes: ok,
+        from: siteTimeToUtc(day, _searchFrom),
+        to: siteTimeToUtc(day, _searchUntil),
+        required: need,
+      );
+      if (slot != null) return slot;
+    }
+    return null;
+  }
+
+  /// The site manager from setup (name, or a fallback label).
+  String get managerName {
+    final p = profile;
+    return p == null || p.managerName.isEmpty ? 'your site manager' : p.managerName;
+  }
+
+  /// Simulated SMS to the site manager that [a] cannot be done as planned.
+  /// One SMS segment (160 characters at most).
+  Future<String> tellManager(Assessment a) async {
+    final who = profile?.name ?? 'Technician';
+    final when = '${formatDay(a.plannedStart)} ${formatClock(a.plannedStart)}';
+    var text = 'WeDriGo: $who cannot do ${a.task.label} at ${a.site.label}, $when. '
+        'No safe ${formatDuration(a.required)} window in the next 24 h.';
+    if (text.length > 160) {
+      text = 'WeDriGo: $who cannot do ${a.task.label}, $when. No safe window in 24 h.';
+    }
+    if (text.length > 160) text = text.substring(0, 160);
+    await room.sendSms(managerName, text);
+    return text;
+  }
+
   Future<CheckResult> checkTechnicianForm() => runCheck(
         site: siteById(tech.siteId),
         task: rules.tasks[tech.taskId]!,

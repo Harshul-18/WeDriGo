@@ -14,7 +14,7 @@ import 'package:wedrigo/state/app_state.dart';
 import 'package:wedrigo/ui/screens/technician_plan_screen.dart';
 
 void main() {
-  testWidgets('technician screen: no role switch, status starts at "No task selected"', (tester) async {
+  testWidgets('technician screen: no role switch, no status card before a task is chosen', (tester) async {
     SharedPreferences.setMockInitialValues({'profile': jsonEncode(Profile.demo.toJson())});
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
@@ -22,7 +22,8 @@ void main() {
     await tester.pumpWidget(const WeDriGoApp());
     await tester.pumpAndSettle();
 
-    expect(find.text('No task selected'), findsOneWidget);
+    // No status card until a task is chosen.
+    expect(find.byKey(const ValueKey('status-sheet')), findsNothing);
     expect(find.text('FAKE test site (synthetic data)'), findsOneWidget);
     expect(find.text('Manager'), findsNothing); // role comes from the account
     expect(find.byKey(const ValueKey('task-dropdown')), findsOneWidget);
@@ -59,9 +60,8 @@ void main() {
     );
     // The chosen task is remembered for the next start.
     expect((await SharedPreferences.getInstance()).getString('technician_task'), 'blade_delamination_repair');
-    await tester.scrollUntilVisible(find.text('FAKE test data (synthetic), not a real forecast.'), 200,
-        scrollable: find.byType(Scrollable).first);
-    expect(find.text('FAKE test data (synthetic), not a real forecast.'), findsOneWidget);
+    // The fake data is labelled in the site row (checked above); the extra
+    // footer line was removed on request.
 
     // Stop the app's 5-second ticker so the test can end.
     final app = Provider.of<AppState>(tester.element(find.byType(TechnicianPlanScreen)), listen: false);
