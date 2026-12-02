@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/format.dart';
-import '../../core/rules.dart' show Role;
 import '../../core/weather.dart' show phoneDataOff;
 import '../../state/app_state.dart';
 import '../theme.dart';
@@ -34,15 +33,6 @@ class _DemoPanel extends StatelessWidget {
         const SizedBox(height: 4),
         Text('Demo clock: ${formatDay(now)} ${formatClock(now)}',
             style: AppText.subhead, textAlign: TextAlign.center),
-        const SectionHeader('Demo account'),
-        InsetCard(children: [
-          for (final r in Role.values)
-            ListRow(
-              title: r.label,
-              checked: app.role == r,
-              onTap: () => run(() => app.switchDemoAccount(r), 'Signed in as ${r.label.toLowerCase()}'),
-            ),
-        ]),
         const SectionHeader('Demo clock'),
         InsetCard(children: [
           for (final minutes in [10, 30, 60])

@@ -3,34 +3,35 @@ import 'package:provider/provider.dart';
 
 import '../../core/engine.dart';
 import '../../core/format.dart';
-import '../../data/repositories.dart';
+import '../../data/people.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/basics.dart';
 import '../widgets/buttons.dart';
 import '../widgets/sheets.dart';
 
-Future<void> showAssignCrewSheet(BuildContext context, Assessment a) =>
-    showAppSheet<void>(context, (_) => _AssignCrewSheet(a));
+Future<void> showAssignSheet(BuildContext context, Assessment a) =>
+    showAppSheet<void>(context, (_) => _AssignSheet(a));
 
-/// Pick a crew for a day's work slot. Busy crews are greyed out.
-class _AssignCrewSheet extends StatefulWidget {
+/// Pick a technician for a day's work slot. Busy technicians are greyed out.
+class _AssignSheet extends StatefulWidget {
   final Assessment a;
 
-  const _AssignCrewSheet(this.a);
+  const _AssignSheet(this.a);
 
   @override
-  State<_AssignCrewSheet> createState() => _AssignCrewSheetState();
+  State<_AssignSheet> createState() => _AssignSheetState();
 }
 
-class _AssignCrewSheetState extends State<_AssignCrewSheet> {
-  String? _crew;
+class _AssignSheetState extends State<_AssignSheet> {
+  String? _person;
 
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
     final slot = widget.a.workSlot!;
     final day = formatWeekday(siteDay(slot.start));
+    final me = app.profile?.name;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: AppSizes.page),
       child: Column(
@@ -42,38 +43,39 @@ class _AssignCrewSheetState extends State<_AssignCrewSheet> {
             '${widget.a.task.label} · ${formatDay(slot.start)} · ${formatSlot(slot.start, slot.end)}',
             style: AppText.subhead,
           ),
-          const SectionHeader('Crew'),
+          const SectionHeader('Technician'),
           InsetCard(children: [
-            for (final crew in crewNames)
+            for (final name in [for (final t in demoTechnicians) t.name, ?me])
               () {
-                final busy = app.crewBusy(crew, slot);
+                final busy = app.busyReason(name, slot);
+                final testing = name == me ? 'This phone, for testing · ' : '';
                 return ListRow(
-                  title: crew,
-                  detail: busy ?? 'Free on $day',
+                  title: name,
+                  detail: testing + (busy ?? 'Free on $day'),
                   enabled: busy == null,
-                  checked: crew == _crew,
-                  onTap: () => setState(() => _crew = crew),
+                  checked: name == _person,
+                  onTap: () => setState(() => _person = name),
                 );
               }(),
           ]),
           const SizedBox(height: 24),
           PillButton(
-            _crew == null ? 'Choose a crew' : 'Assign to $_crew',
-            onPressed: _crew == null
+            _person == null ? 'Choose a technician' : 'Assign to $_person',
+            onPressed: _person == null
                 ? null
                 : () async {
-                    final crew = _crew!;
-                    await app.assign(widget.a, crew);
+                    final person = _person!;
+                    await app.assign(widget.a, person);
                     if (!context.mounted) return;
                     Navigator.of(context).pop();
-                    showToast(context, '$crew has the job in My jobs.');
+                    showToast(context, '$person has the job in My jobs.');
                   },
           ),
           const SizedBox(height: 8),
           Text(
-            _crew == null
-                ? 'The crew gets the job on their phones.'
-                : '$_crew gets the job on their phones, with the climb-down alarm set at the start.',
+            _person == null
+                ? 'The technician gets the job on their phone.'
+                : '$_person gets the job on their phone, with the climb-down alarm set at the start.',
             style: AppText.footnote,
             textAlign: TextAlign.center,
           ),

@@ -11,7 +11,7 @@ import '../widgets/buttons.dart';
 import '../widgets/start_picker.dart';
 import 'demo_panel.dart';
 import 'plan_screen.dart' show FormRow, SiteMenu, needsText, forecastLine;
-import 'profile_screen.dart';
+import 'settings_screen.dart';
 
 /// The one-word answer at the top of the technician screen.
 enum WorkStatus {
@@ -148,7 +148,7 @@ class _TechnicianPlanScreenState extends State<TechnicianPlanScreen> {
               subtitle: _error ?? subtitle,
               topInset: MediaQuery.paddingOf(context).top,
               onSettings: () => Navigator.of(context, rootNavigator: true)
-                  .push(MaterialPageRoute(builder: (_) => const ProfileScreen(firstLaunch: false))),
+                  .push(MaterialPageRoute(builder: (_) => const SettingsScreen())),
               onLongPress: () => showDemoPanel(context),
             ),
           ),

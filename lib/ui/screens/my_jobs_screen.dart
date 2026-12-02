@@ -55,10 +55,10 @@ class _MyJobsScreenState extends State<MyJobsScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(AppSizes.page, 16, AppSizes.page, 24),
           children: [
-            LargeTitle('My jobs', subtitle: '${app.profile?.crew ?? ''}, $site', onLongPress: () => showDemoPanel(context)),
+            LargeTitle('My jobs', subtitle: '${app.profile?.name ?? ''}, $site', onLongPress: () => showDemoPanel(context)),
             if (jobs.isEmpty && ownDone.isEmpty) ...[
               const SizedBox(height: 24),
-              const Text('No jobs yet. Jobs your site manager assigns to your crew appear here.',
+              const Text('No jobs yet. Jobs your site manager assigns to you appear here.',
                   style: AppText.subhead),
             ],
             if (newJobs.isNotEmpty) ...[

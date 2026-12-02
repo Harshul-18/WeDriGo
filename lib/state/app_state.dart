@@ -13,6 +13,7 @@ import '../data/alarms.dart';
 import '../data/control_room.dart';
 import '../data/decision_log.dart';
 import '../data/demo_clock.dart';
+import '../data/people.dart';
 import '../data/repositories.dart';
 import '../data/server_config.dart';
 
@@ -124,7 +125,9 @@ class AppState extends ChangeNotifier {
   });
 
   Profile? profile;
-  /// The role comes from the account (the profile), never from a switch in the app.
+
+  /// The role of this phone's user, chosen at setup. Only the debug switch
+  /// in Settings changes it.
   Role get role => profile?.role ?? Role.technician;
   List<AssignedJob> assigned = [];
   late TechnicianForm tech;
@@ -230,8 +233,24 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Demo only: signs in as the technician or the manager demo account.
-  Future<void> switchDemoAccount(Role r) => saveProfile((profile ?? Profile.demo).withRole(r));
+  /// Debug only (Settings): shows the other role's screens.
+  Future<void> switchRole() async {
+    final p = profile;
+    if (p == null) return;
+    await saveProfile(p.copyWith(role: p.role == Role.manager ? Role.technician : Role.manager));
+  }
+
+  /// The profile before the last "Restart setup", to fill the form again.
+  Profile? previousProfile;
+
+  /// Debug only (Settings): forgets the profile, so setup starts again.
+  /// Jobs, check-ins and the decision log are kept.
+  Future<void> restartSetup() async {
+    previousProfile = profile;
+    profile = null;
+    await profiles.clear();
+    notifyListeners();
+  }
 
   // ------------------------------------------------------------------ Tasks
 
@@ -394,7 +413,7 @@ class AppState extends ChangeNotifier {
   // ------------------------------------------------------------ Active task
 
   /// This phone's task in progress.
-  CheckIn? get myActive => profile == null ? null : room.activeFor(profile!.crew);
+  CheckIn? get myActive => profile == null ? null : room.activeFor(profile!.name);
 
   Future<void> startTask(CheckResult r) async {
     final prefs = await SharedPreferences.getInstance();
@@ -404,7 +423,7 @@ class AppState extends ChangeNotifier {
     }
     final p = profile ?? Profile.demo;
     await room.checkIn(r.assessment, r.snapshot,
-        crew: p.crew, descent: p.descent, assignedJobId: r.assignedJobId);
+        technician: p.name, descent: r.assessment.task.getDown, assignedJobId: r.assignedJobId);
     final job = _assignedById(r.assignedJobId);
     if (job != null) {
       job.status = AssignedStatus.planned;
@@ -513,26 +532,27 @@ class AppState extends ChangeNotifier {
     );
   }
 
-  /// Crews already busy at a time that overlaps [slot].
-  String? crewBusy(String crew, TimeSlot slot) {
+  /// Why [person] is busy at a time that overlaps [slot], or null.
+  String? busyReason(String person, TimeSlot slot) {
     for (final j in assigned) {
-      if (j.crew == crew && j.status != AssignedStatus.done && TimeSlot(j.start, j.end).overlaps(slot)) {
+      if (j.assignee == person && j.status != AssignedStatus.done && TimeSlot(j.start, j.end).overlaps(slot)) {
         return 'Busy until ${formatClock(j.end)}';
       }
     }
     for (final c in room.active) {
-      if (c.crew == crew && TimeSlot(c.workStart, c.mustBeDownBy).overlaps(slot)) {
+      if (c.technician == person && TimeSlot(c.workStart, c.mustBeDownBy).overlaps(slot)) {
         return 'Busy until ${formatClock(c.mustBeDownBy)}';
       }
     }
     return null;
   }
 
-  Future<void> assign(Assessment a, String crew) async {
+  /// Gives the day's work slot of [a] to [person].
+  Future<void> assign(Assessment a, String person) async {
     final slot = a.workSlot!;
     assigned.add(AssignedJob(
       id: 'a${clock.now.millisecondsSinceEpoch}',
-      crew: crew,
+      assignee: person,
       siteId: a.site.id,
       siteLabel: a.site.label,
       taskId: a.task.id,
@@ -555,7 +575,7 @@ class AppState extends ChangeNotifier {
     return null;
   }
 
-  List<AssignedJob> get myJobs => [for (final j in assigned) if (j.crew == profile?.crew) j];
+  List<AssignedJob> get myJobs => [for (final j in assigned) if (j.assignee == profile?.name) j];
 
   int get newJobCount => myJobs.where((j) => j.status == AssignedStatus.isNew).length;
 
@@ -581,10 +601,10 @@ class AppState extends ChangeNotifier {
     );
   }
 
-  /// Tasks this crew finished that did not come from the manager.
+  /// Tasks this technician finished that did not come from the manager.
   List<CheckIn> get myFinishedChecks => [
         for (final c in room.checkIns)
-          if (!c.active && !c.simulated && c.crew == profile?.crew && c.assignedJobId == null) c,
+          if (!c.active && !c.simulated && c.technician == profile?.name && c.assignedJobId == null) c,
       ];
 
   // -------------------------------------------------------------------- Demo
@@ -633,7 +653,7 @@ class AppState extends ChangeNotifier {
         '${result.worse} of ${result.checked} active task(s) affected.';
   }
 
-  /// Example jobs for My jobs and the Crews tab, labelled as simulated.
+  /// Example jobs for My jobs and the Technicians tab, labelled as simulated.
   Future<void> seedDemoJobs() async {
     final p = profile ?? Profile.demo;
     final site = siteById(tech.siteId);
@@ -652,14 +672,14 @@ class AppState extends ChangeNotifier {
       final start = siteTimeToUtc(day, startMin);
       return AssignedJob(
         id: 'demo-$taskId-${day.millisecondsSinceEpoch}',
-        crew: p.crew,
+        assignee: p.name,
         siteId: site.id,
         siteLabel: site.label,
         taskId: task.id,
         taskLabel: task.label,
         start: start,
         end: start.add(task.window ?? length),
-        from: 'Anna, site manager',
+        from: '${p.managerName.isEmpty ? demoManagers.first.name : p.managerName}, site manager',
         assignedAt: siteTimeToUtc(today, 7 * 60 + 40),
         status: status,
         doneAt: doneAt,
@@ -680,7 +700,7 @@ class AppState extends ChangeNotifier {
           doneAt: siteTimeToUtc(today.subtract(const Duration(days: 1)), 14 * 60 + 5)),
     ]);
     await jobsRepository.save(assigned);
-    await room.seedOtherCrews(site, rules.tasks);
+    await room.seedOtherTechnicians(site, rules.tasks);
     notifyListeners();
   }
 

@@ -11,7 +11,7 @@ import '../widgets/basics.dart';
 import '../widgets/buttons.dart';
 import '../widgets/timeline_bar.dart';
 import '../widgets/verdict.dart';
-import 'assign_crew_sheet.dart';
+import 'assign_sheet.dart';
 import 'plan_screen.dart' show forecastLine;
 
 /// Writes the "Why" text. Rule-based for now; an AI version can replace it.
@@ -21,7 +21,7 @@ const ExplanationProvider explanations = RuleExplanation();
 /// the verdict and window, the reason, and a timeline.
 ///
 /// The technician sees "Start task"; the manager (day detail) sees
-/// "Assign to a crew".
+/// "Assign to a technician".
 class ResultScreen extends StatefulWidget {
   final CheckResult result;
   final bool forManager;
@@ -216,8 +216,8 @@ class _ResultScreenState extends State<ResultScreen> {
                 children: [
                   if (widget.forManager)
                     PillButton(
-                      'Assign to a crew',
-                      onPressed: slot == null ? null : () => showAssignCrewSheet(context, a),
+                      'Assign to a technician',
+                      onPressed: slot == null ? null : () => showAssignSheet(context, a),
                     )
                   else if (_canStart) ...[
                     PillButton('Start task at ${formatClock(slot!.start)}', busy: _starting, onPressed: _start),
