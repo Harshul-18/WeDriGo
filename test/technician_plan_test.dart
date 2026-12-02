@@ -26,7 +26,8 @@ void main() {
     expect(find.text('FAKE test site (synthetic data)'), findsOneWidget);
     expect(find.text('Manager'), findsNothing); // role comes from the account
     expect(find.byKey(const ValueKey('task-dropdown')), findsOneWidget);
-    expect(find.byKey(const ValueKey('reason-text')), findsOneWidget);
+    // Nothing to explain before a task is chosen.
+    expect(find.byKey(const ValueKey('reason-card')), findsNothing);
 
     // One button: calendar and time in the same dialog.
     await tester.tap(find.byKey(const ValueKey('start-picker')));
@@ -51,8 +52,13 @@ void main() {
     // The API is off before the hackathon: the fake test site is the default,
     // and its "tomorrow" (Tue 3 Feb 2026) is calm.
     expect(status, 'You can work');
-    final reason = tester.widget<Text>(find.byKey(const ValueKey('reason-text'))).data!;
-    expect(reason, contains('weather limits hold'));
+    expect(tester.widget<Text>(find.byKey(const ValueKey('action-line'))).data, startsWith('Work 08:00'));
+    expect(
+      find.descendant(of: find.byKey(const ValueKey('reason-card')), matching: find.textContaining('weather limits hold')),
+      findsOneWidget,
+    );
+    // The chosen task is remembered for the next start.
+    expect((await SharedPreferences.getInstance()).getString('technician_task'), 'blade_delamination_repair');
     await tester.scrollUntilVisible(find.text('FAKE test data (synthetic), not a real forecast.'), 200,
         scrollable: find.byType(Scrollable).first);
     expect(find.text('FAKE test data (synthetic), not a real forecast.'), findsOneWidget);

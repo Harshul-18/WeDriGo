@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "wedrigo-web",
+      "runtimeExecutable": "/home/finn/flutter/bin/flutter",
+      "runtimeArgs": [
+        "run",
+        "-d",
+        "web-server",
+        "--web-port",
+        "8080"
+      ],
+      "port": 8080
+    }
+  ]
+}

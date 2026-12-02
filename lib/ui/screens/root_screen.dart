@@ -68,10 +68,10 @@ class _HomeTabsState extends State<HomeTabs> {
             setState(() => _index = i);
           },
           items: [
-            const TabItem(Icons.calendar_today_outlined, 'Plan'),
+            const TabItem(Icons.calendar_today_outlined, Icons.calendar_today, 'Plan'),
             manager
-                ? TabItem(Icons.groups_outlined, 'Technicians', badge: app.room.needAttention.length)
-                : TabItem(Icons.work_outline, 'My jobs', badge: app.newJobCount),
+                ? TabItem(Icons.groups_outlined, Icons.groups, 'Technicians', badge: app.room.needAttention.length)
+                : TabItem(Icons.work_outline, Icons.work, 'My jobs', badge: app.newJobCount),
           ],
         ),
       ),

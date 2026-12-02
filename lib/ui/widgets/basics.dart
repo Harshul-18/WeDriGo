@@ -30,7 +30,11 @@ class InsetCard extends StatelessWidget {
     return Container(
       padding: padding,
       clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(AppSizes.cardRadius)),
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(AppSizes.cardRadius),
+        border: Border.all(color: AppColors.cardBorder),
+      ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: items),
     );
   }
