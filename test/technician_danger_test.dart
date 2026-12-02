@@ -15,7 +15,7 @@ import 'package:wedrigo/state/app_state.dart';
 import 'package:wedrigo/ui/screens/technician_plan_screen.dart';
 
 void main() {
-  testWidgets('Danger: verdict read first, explained on tap, next safe day, tell manager', (tester) async {
+  testWidgets('NO-GO: verdict read first, explained on tap, next safe day, tell manager', (tester) async {
     const profile = Profile(
       name: 'Alex Test',
       phone: '+49 151 0000 0002',
@@ -42,11 +42,11 @@ void main() {
       await Future<void>.delayed(const Duration(seconds: 1));
     });
     await tester.pumpAndSettle();
-    expect(tester.widget<Text>(find.byKey(const ValueKey('status-text'))).data, 'Danger');
+    expect(tester.widget<Text>(find.byKey(const ValueKey('status-text'))).data, 'NO-GO');
 
     // Screen readers reach the verdict before the form.
     final order = tester.semantics.simulatedAccessibilityTraversal().map((n) => n.label).toList();
-    final verdictAt = order.indexWhere((l) => l.contains('Danger'));
+    final verdictAt = order.indexWhere((l) => l.contains('NO-GO'));
     final taskAt = order.indexWhere((l) => l.contains('Task'));
     expect(verdictAt, isNonNegative);
     expect(taskAt, isNonNegative);
@@ -79,7 +79,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(app.tech.day.isAfter(DateTime.utc(2026, 2, 6)), isTrue);
     expect(app.tech.startMinutes, inInclusiveRange(7 * 60, 19 * 60));
-    expect(tester.widget<Text>(find.byKey(const ValueKey('status-text'))).data, isNot('Danger'));
+    expect(tester.widget<Text>(find.byKey(const ValueKey('status-text'))).data, isNot('NO-GO'));
 
     semantics.dispose();
     await tester.pumpWidget(const SizedBox());

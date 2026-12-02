@@ -41,6 +41,8 @@ dependencies:
   timezone: ^0.11.2
   flutter_local_notifications: ^23.0.4
   url_launcher: ^6.3.3
+  # Browser download for the calendar export (already used by Flutter web).
+  web: ^1.1.2
 
 dev_dependencies:
   flutter_test:

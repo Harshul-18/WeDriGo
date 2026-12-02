@@ -52,7 +52,7 @@ void main() {
     final status = tester.widget<Text>(find.byKey(const ValueKey('status-text'))).data;
     // The API is off before the hackathon: the fake test site is the default,
     // and its "tomorrow" (Tue 3 Feb 2026) is calm.
-    expect(status, 'You can work');
+    expect(status, 'GO');
     expect(tester.widget<Text>(find.byKey(const ValueKey('action-line'))).data, startsWith('Work 08:00'));
     expect(
       find.descendant(of: find.byKey(const ValueKey('reason-card')), matching: find.textContaining('weather limits hold')),

@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../ai/reason_endpoint.dart';
+import '../../core/calendar_export.dart';
 import '../../core/engine.dart';
 import '../../core/format.dart';
 import '../../core/reason_rows.dart';
@@ -13,6 +14,7 @@ import '../../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/basics.dart';
 import '../widgets/buttons.dart';
+import '../platform/save_file.dart';
 import '../widgets/start_picker.dart';
 import 'demo_panel.dart';
 import 'plan_screen.dart' show FormRow, SiteMenu, needsText;
@@ -40,20 +42,24 @@ enum WorkStatus {
     AppColors.greyFill,
     Icons.cloud_off_rounded,
   ),
-  ok(
-    'You can work',
-    AppColors.goIcon,
-    AppColors.goFill,
-    Icons.check_circle_rounded,
-  ),
-  careful(
-    'Need to be careful',
+  // The organizers' words: GO, DELAY, NO-GO.
+  go('GO', AppColors.goIcon, AppColors.goFill, Icons.check_circle_rounded),
+
+  /// GO, but a value comes close to its limit: orange, with a warning icon.
+  caution(
+    'GO',
     AppColors.delayIcon,
     AppColors.delayFill,
     Icons.warning_rounded,
   ),
-  danger(
-    'Danger',
+  delay(
+    'DELAY',
+    AppColors.delayIcon,
+    AppColors.delayFill,
+    Icons.schedule_rounded,
+  ),
+  noGo(
+    'NO-GO',
     AppColors.noGoIcon,
     AppColors.noGoFill,
     Icons.dangerous_rounded,
@@ -65,14 +71,15 @@ enum WorkStatus {
   final IconData icon;
   const WorkStatus(this.text, this.color, this.tint, this.icon);
 
-  /// True for the three verdicts the engine gives.
-  bool get isVerdict => this == ok || this == careful || this == danger;
+  /// True for the verdicts the engine gives.
+  bool get isVerdict =>
+      this == go || this == caution || this == delay || this == noGo;
 
-  /// Go → green. Go with a tight margin, or Delay → orange. No-Go → red.
+  /// GO → green; GO close to a limit, or DELAY → orange; NO-GO → red.
   static WorkStatus of(Assessment a) => switch (a.decision) {
-    Decision.go => a.caution ? careful : ok,
-    Decision.delay => careful,
-    Decision.noGo => danger,
+    Decision.go => a.caution ? caution : go,
+    Decision.delay => delay,
+    Decision.noGo => noGo,
   };
 }
 
@@ -268,7 +275,7 @@ class _TechnicianPlanScreenState extends State<TechnicianPlanScreen> {
     };
 
     final busy = _checking && (_slow || _assessment == null);
-    final danger = status == WorkStatus.danger && _assessment != null;
+    final danger = status == WorkStatus.noGo && _assessment != null;
 
     final ({String label, IconData icon, VoidCallback? onTap})?
     primary = switch (status) {
@@ -277,7 +284,7 @@ class _TechnicianPlanScreenState extends State<TechnicianPlanScreen> {
         icon: Icons.refresh_rounded,
         onTap: _check,
       ),
-      WorkStatus.danger => (
+      WorkStatus.noGo => (
         label: 'Find the next safe day',
         icon: Icons.event_available_rounded,
         onTap: _searching ? null : () => _findNextSafeDay(app),
@@ -376,6 +383,40 @@ class _TechnicianPlanScreenState extends State<TechnicianPlanScreen> {
                                     onTap: () => _pickStart(app),
                                   ),
                                 ),
+                                // Small action under the start: the task as
+                                // a calendar event (.ics).
+                                Align(
+                                  alignment: Alignment.center,
+                                  child: Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      8,
+                                      0,
+                                      8,
+                                      4,
+                                    ),
+                                    child: TextButton.icon(
+                                      key: const ValueKey('export-calendar'),
+                                      style: TextButton.styleFrom(
+                                        foregroundColor: AppColors.text,
+                                        minimumSize: const Size(
+                                          0,
+                                          AppSizes.touch,
+                                        ),
+                                        textStyle: AppText.subhead.copyWith(
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      onPressed: task == null
+                                          ? null
+                                          : () => _exportCalendar(app),
+                                      icon: const Icon(
+                                        Icons.event_outlined,
+                                        size: 20,
+                                      ),
+                                      label: const Text('Add to calendar'),
+                                    ),
+                                  ),
+                                ),
                               ],
                             ),
                             if (task != null) SectionFooter(needsText(task)),
@@ -441,7 +482,58 @@ class _TechnicianPlanScreenState extends State<TechnicianPlanScreen> {
 
   bool _searching = false;
 
-  /// Danger: moves the start to the first safe slot on a later day.
+  /// The task as a calendar file: the work slot from the check (Go: the
+  /// planned slot; Delay: the later safe slot), at the chosen site, with the
+  /// verdict and reasons as at export time.
+  Future<void> _exportCalendar(AppState app) async {
+    final task = _taskId == null ? null : app.rules.tasks[_taskId];
+    if (task == null) return;
+    final f = app.tech;
+    final site = app.siteById(f.siteId);
+    // Only use the verdict if it was checked for the inputs shown now.
+    final a = _assessment != null && _checkedLabel == _formLabel(app)
+        ? _assessment
+        : null;
+    final need = task.window ?? const Duration(hours: 8);
+    final slot = a?.workSlot;
+    final start = slot?.start ?? siteTimeToUtc(f.day, f.startMinutes);
+    final end = slot?.end ?? start.add(need);
+    final danger = a?.decision == Decision.noGo;
+
+    final details = <String>[
+      'Work slot: ${formatDayTime(start)}–${formatClock(end)} (local time at the site)',
+      'Site: ${site.label} (${site.lat.toStringAsFixed(4)}, ${site.lon.toStringAsFixed(4)})',
+      if (a != null)
+        'WeDriGo at export: ${WorkStatus.of(a).text}. ${actionLine(a)}',
+      if (a != null) ...reasonRows(a).map((r) => '- $r'),
+      needsText(task),
+    ];
+    final ics = buildIcs(
+      uid: '${task.id}-${icsTime(start)}-${site.id}@wedrigo',
+      start: start,
+      end: end,
+      now: app.clock.now,
+      summary: danger ? '${task.label} (NO-GO: no safe window)' : task.label,
+      location: site.label,
+      geo: (lat: site.lat, lon: site.lon),
+      description: details.join('\n'),
+    );
+    final day = icsTime(start).substring(0, 8);
+    final ok = await saveTextFile(
+      'wedrigo-${task.id}-$day.ics',
+      ics,
+      'text/calendar',
+    );
+    if (!mounted) return;
+    showToast(
+      context,
+      ok
+          ? 'Calendar file saved: ${task.label}, ${formatDayTime(start)}.'
+          : 'Calendar export is not available on this device yet.',
+    );
+  }
+
+  /// NO-GO: moves the start to the first safe slot on a later day.
   Future<void> _findNextSafeDay(AppState app) async {
     setState(() => _searching = true);
     try {
@@ -465,7 +557,7 @@ class _TechnicianPlanScreenState extends State<TechnicianPlanScreen> {
     }
   }
 
-  /// Danger: simulated SMS to the site manager chosen in setup.
+  /// NO-GO: simulated SMS to the site manager chosen in setup.
   Future<void> _tellManager(AppState app) async {
     final a = _assessment;
     if (a == null) return;
@@ -818,7 +910,7 @@ class _StatusSheet extends StatelessWidget {
   /// Null keeps the button visible but disabled (e.g. while searching).
   final VoidCallback? onButton;
 
-  /// A quieter second action under the button (Danger: tell the manager).
+  /// A quieter second action under the button (NO-GO: tell the manager).
   final String? secondaryLabel;
   final VoidCallback? onSecondary;
 
@@ -956,7 +1048,7 @@ class _StatusSheet extends StatelessWidget {
                             FilledButton.icon(
                               key: ValueKey(switch (status) {
                                 WorkStatus.unknown => 'retry-button',
-                                WorkStatus.danger => 'next-safe-day',
+                                WorkStatus.noGo => 'next-safe-day',
                                 _ => 'use-suggested',
                               }),
                               style: FilledButton.styleFrom(
@@ -1061,15 +1153,19 @@ Future<void> showVerdictHelp(BuildContext context) =>
                 const SizedBox(height: 16),
                 for (final (s, text) in [
                   (
-                    WorkStatus.ok,
+                    WorkStatus.go,
                     'Every weather limit holds for the whole task.',
                   ),
                   (
-                    WorkStatus.careful,
-                    'Start later than planned, or a value is close to its limit. The line under the verdict says which.',
+                    WorkStatus.caution,
+                    'Every limit holds, but a value comes close to it. Watch the marked value.',
                   ),
                   (
-                    WorkStatus.danger,
+                    WorkStatus.delay,
+                    'Not at the planned time. Start at the time shown, when every limit holds.',
+                  ),
+                  (
+                    WorkStatus.noGo,
                     'No safe window for this task in the next 24 hours.',
                   ),
                 ]) ...[
