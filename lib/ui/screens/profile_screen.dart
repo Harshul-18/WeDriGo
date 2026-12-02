@@ -53,6 +53,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       phone: _phone.text.trim(),
       supervisorPhone: _supervisor.text.trim(),
       descentMinutes: _descent,
+      role: app.role,
     ));
     if (!mounted) return;
     if (widget.firstLaunch) return; // RootScreen switches to the app by itself.
@@ -90,10 +91,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
             const SectionHeader('You'),
             InsetCard(children: [
+              ListRow(title: 'Role', value: context.watch<AppState>().role.label),
               _field('Name', _name),
               _field('Your phone', _phone, keyboard: TextInputType.phone),
               _field('Supervisor', _supervisor, keyboard: TextInputType.phone),
             ]),
+            const SectionFooter('Your role comes with your account. Ask your administrator to change it.'),
             const SectionHeader('Crew'),
             SegmentedControl<String>(
               values: crewNames,

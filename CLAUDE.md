@@ -630,3 +630,15 @@ Notes:
   site only appears if its row is uploaded too.
 - **Take the row out of `assets/sites.csv` before the final demo** if the fake site should not
   show in the site picker.
+
+### Until the hackathon starts: API off, fake site only
+
+- **The weather API is off by default** (`useWeatherApi` in `lib/core/weather.dart`). The app
+  then offers only sites with synthetic data (the fake test site) and never makes a network call
+  for forecasts. **On 3 December turn it on** with `--dart-define=WEDRIGO_USE_API=true`
+  (or change the default).
+- **Technician "Why" text** comes from `reasonEndpoint` (`lib/ai/reason_endpoint.dart`), never from
+  user input. By default it is generated on the phone (`templateExplanation`). Set
+  `--dart-define=WEDRIGO_REASON_URL=https://…` to have a server write it: the app POSTs
+  `{"facts": assessmentFacts(...)}` and expects `{"reason": "..."}`. A reply that changes the
+  decision or uses times not in the facts is ignored and the local text is shown.

@@ -124,7 +124,8 @@ class AppState extends ChangeNotifier {
   });
 
   Profile? profile;
-  Role role = Role.technician;
+  /// The role comes from the account (the profile), never from a switch in the app.
+  Role get role => profile?.role ?? Role.technician;
   List<AssignedJob> assigned = [];
   late TechnicianForm tech;
   late ManagerForm manager;
@@ -140,7 +141,6 @@ class AppState extends ChangeNotifier {
 
   Timer? _ticker;
 
-  static const _roleKey = 'role';
   static const _siteKey = 'site';
   static const _alarmAskedKey = 'alarm_permission_asked';
 
@@ -169,7 +169,10 @@ class AppState extends ChangeNotifier {
     await log.load();
     // The last site the user picked (or the default, first in sites.csv).
     final prefs = await SharedPreferences.getInstance();
-    final firstSite = rules.sites[prefs.getString(_siteKey)] ?? rules.sites.values.first;
+    final usable = useWeatherApi
+        ? rules.sites
+        : {for (final e in rules.sites.entries) if (cache.syntheticFor(e.key) != null) e.key: e.value};
+    final firstSite = usable[prefs.getString(_siteKey)] ?? (usable.isEmpty ? rules.sites.values.first : usable.values.first);
     final clock = DemoClock();
     await clock.load(firstSite);
     final room = ControlRoom(clock, LocalControlRoomRepository());
@@ -189,7 +192,6 @@ class AppState extends ChangeNotifier {
     );
     state.profile = await state.profiles.load();
     state.assigned = await state.jobsRepository.load();
-    state.role = prefs.getString(_roleKey) == 'manager' ? Role.manager : Role.technician;
 
     final today = clock.today;
     state.tech = TechnicianForm(
@@ -228,11 +230,8 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> setRole(Role r) async {
-    role = r;
-    notifyListeners();
-    (await SharedPreferences.getInstance()).setString(_roleKey, r.name);
-  }
+  /// Demo only: signs in as the technician or the manager demo account.
+  Future<void> switchDemoAccount(Role r) => saveProfile((profile ?? Profile.demo).withRole(r));
 
   // ------------------------------------------------------------------ Tasks
 
@@ -243,6 +242,14 @@ class AppState extends ChangeNotifier {
   }
 
   List<TaskRule> get siteTasks => [for (final t in rules.tasks.values) if (t.role == Role.manager) t];
+
+  /// Sites the pickers offer. While the weather API is off, only sites with
+  /// synthetic data (the fake test site).
+  List<Site> get availableSites {
+    if (useWeatherApi) return rules.sites.values.toList();
+    final fake = [for (final s in rules.sites.values) if (cache.syntheticFor(s.id) != null) s];
+    return fake.isEmpty ? rules.sites.values.toList() : fake;
+  }
 
   Site siteById(String id) => rules.sites[id] ?? rules.sites.values.first;
 

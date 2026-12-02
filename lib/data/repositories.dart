@@ -9,6 +9,8 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/rules.dart' show Role;
+
 /// The crews a manager can assign work to.
 const List<String> crewNames = ['Crew 1', 'Crew 2', 'Crew 3'];
 
@@ -22,12 +24,16 @@ class Profile {
   /// Time to get down. Sets the climb-down alarm; never changes a decision.
   final int descentMinutes;
 
+  /// Comes with the account. The app never lets the user change it.
+  final Role role;
+
   const Profile({
     required this.name,
     required this.crew,
     required this.phone,
     required this.supervisorPhone,
     required this.descentMinutes,
+    this.role = Role.technician,
   });
 
   /// Demo values, shown on the first-launch screen.
@@ -47,6 +53,7 @@ class Profile {
         'phone': phone,
         'supervisorPhone': supervisorPhone,
         'descentMinutes': descentMinutes,
+        'role': role.name,
       };
 
   factory Profile.fromJson(Map<String, dynamic> j) => Profile(
@@ -55,6 +62,16 @@ class Profile {
         phone: j['phone'] as String,
         supervisorPhone: j['supervisorPhone'] as String,
         descentMinutes: j['descentMinutes'] as int,
+        role: j['role'] == Role.manager.name ? Role.manager : Role.technician,
+      );
+
+  Profile withRole(Role r) => Profile(
+        name: name,
+        crew: crew,
+        phone: phone,
+        supervisorPhone: supervisorPhone,
+        descentMinutes: descentMinutes,
+        role: r,
       );
 }
 

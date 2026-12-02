@@ -14,6 +14,7 @@ import 'demo_panel.dart';
 import 'describe_sheet.dart';
 import 'profile_screen.dart';
 import 'result_screen.dart';
+import 'technician_plan_screen.dart';
 import 'week_screen.dart';
 
 /// "Forecast updated at 06:10. Works offline." for the forecast in use.
@@ -63,6 +64,7 @@ class _PlanScreenState extends State<PlanScreen> {
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
+    if (app.role == Role.technician) return const TechnicianPlanScreen();
     final manager = app.role == Role.manager;
     return Scaffold(
       body: SafeArea(
@@ -76,16 +78,6 @@ class _PlanScreenState extends State<PlanScreen> {
                   _TopBar(),
                   LargeTitle('WeDriGo', onLongPress: () => showDemoPanel(context)),
                   const SizedBox(height: 4),
-                  const Padding(
-                    padding: EdgeInsets.fromLTRB(16, 8, 16, 8),
-                    child: Text('You are…', style: AppText.footnote),
-                  ),
-                  SegmentedControl<Role>(
-                    values: Role.values,
-                    label: (r) => r == Role.technician ? 'Technician' : 'Manager',
-                    selected: app.role,
-                    onChanged: app.setRole,
-                  ),
                   SectionHeader(
                     'Plan your task…',
                     trailing: TextLink('…or describe it', onTap: () => showDescribeSheet(context)),
@@ -177,13 +169,19 @@ class SiteMenu extends StatelessWidget {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       onSelected: onChanged,
       itemBuilder: (_) => [
-        for (final s in app.rules.sites.values)
+        for (final s in app.availableSites)
           PopupMenuItem(value: s.id, child: Text(s.label, style: AppText.body)),
       ],
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(app.siteById(siteId).label, style: AppText.body.copyWith(color: AppColors.secondary)),
+          Flexible(
+            child: Text(
+              app.siteById(siteId).label,
+              overflow: TextOverflow.ellipsis,
+              style: AppText.body.copyWith(color: AppColors.secondary),
+            ),
+          ),
           const Icon(Icons.unfold_more, color: AppColors.secondary, size: 20),
         ],
       ),
@@ -207,6 +205,7 @@ class FormRow extends StatelessWidget {
           child: Row(
             children: [
               Expanded(
+                flex: 2,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -215,7 +214,9 @@ class FormRow extends StatelessWidget {
                   ],
                 ),
               ),
-              trailing,
+              const SizedBox(width: 8),
+              // Right-aligned; long values (site names) shrink with an ellipsis.
+              Expanded(flex: 3, child: Align(alignment: Alignment.centerRight, child: trailing)),
             ],
           ),
         ),

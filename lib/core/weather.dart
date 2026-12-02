@@ -34,6 +34,11 @@ String weatherEndpoint = defaultWeatherEndpoint;
 /// every check uses a saved or bundled forecast.
 bool phoneDataOff = false;
 
+/// The organizers enable the weather API on the hackathon day (3 Dec 2026).
+/// Until then the app only uses the fake test site's synthetic data.
+/// Turn the API on with `--dart-define=WEDRIGO_USE_API=true`.
+const bool useWeatherApi = bool.fromEnvironment('WEDRIGO_USE_API');
+
 /// Thrown instead of a network call while [phoneDataOff] is on.
 class NoDataSignal implements Exception {
   const NoDataSignal();
@@ -438,6 +443,10 @@ Future<ForecastSnapshot> loadForecast({
           '${site.rangeLabel ?? 'February 2026'}.');
     }
     return slice;
+  }
+  if (!useWeatherApi) {
+    throw NoForecastData('The weather API is switched off until the hackathon. '
+        'Use the FAKE test site (synthetic data).');
   }
   try {
     final snapshot = await fetchForecast(
