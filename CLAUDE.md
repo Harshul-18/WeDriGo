@@ -1,0 +1,632 @@
+# CLAUDE.md — WeDriGo · HackSTEM hackathon (3 December 2026)
+
+This file holds everything we know about the hackathon and about this app, so any
+session can start working without re-reading the organizers' documents.
+
+Compiled on 2 December 2026 from three organizer documents (not in this repo):
+
+- `HackSTEM_Proposal_Organized.docx.pdf`: the challenge brief (10 pages, sections 1–10).
+- `HackSTEM AI Safety Workshop (1).pptx.pdf`: the workshop slides.
+- `HackSTEM_Post-Workshop_Questions_and_Answers.pdf`: the organizers' answers to all teams' questions.
+
+API facts marked **(observed)** were checked against the live API on 2 December 2026.
+Statements in the docs win over our interpretations; where we guess, we say so.
+
+---
+
+## 1. The event at a glance
+
+| | |
+|---|---|
+| Event | **HackSTEM – AI Safety Innovation for Field Operations** |
+| Organizer | Siemens Energy, through its *Energy4Good* program. HackSTEM connects university students with volunteer experts on real energy problems. Jury is entirely Siemens Energy staff. |
+| Hackathon day | **3 December 2026**, one day ("work fast and stay focused"). Online connection across Spain, Denmark and Germany; the German format is confirmed by email. |
+| Our team | **Team 8, Germany group**. 55 students, 12 teams, 4–5 per team. |
+| Timeline | 1. Workshop + Q&A (done) → 2. Hackathon, 3 Dec 2026 → 3. Incubathon, Jan–Jun 2027 (selected teams keep building with coaching). |
+| Before the event | No contact with mentors or challenge owners until the hackathon. Individual cases: inesabad@u4impact.org. |
+
+**Who helps on the day**
+
+- **Challenge owners**, for technical questions (API, data, tools). Their time is limited, so
+  bring prepared questions.
+  - Irati Boda: Scrum Master and Data Scientist
+  - Irma Riadigos: Data Analysis and Simulation
+  - Sergio Castillo: Meteorology Specialist and Data Scientist
+- **Our assigned mentor** guides the idea and helps when stuck, but does not solve it for us.
+
+---
+
+## 2. The challenge
+
+**Core question the app must answer:**
+
+> Can I safely perform this task, at this place, at this time?
+
+Build an **AI-powered, mobile-first field safety assistant** for wind-farm technicians that
+turns weather forecasts (including lightning) into practical, role-aware safety decisions.
+It is explicitly **"not another weather app"**: the focus is operational decisions, not
+weather visualization.
+
+The app should:
+
+1. consume forecast data from the provided API,
+2. interpret the weather in terms of **operational risk**,
+3. adapt to the **task** and/or **user role**,
+4. give **clear alerts and recommended actions**,
+5. work **mobile-first** and **low-connectivity-friendly**.
+
+The user should understand within seconds:
+
+- what weather risks matter now,
+- why they matter,
+- who is affected,
+- what to do,
+- when conditions improve.
+
+**Input → output** (workshop slide "Your mission"):
+
+- **Input:** user role + location + task + planned time.
+- **Output:** risk level + recommended action (**Go / Delay / No-Go**) + suitable working window + short explanation.
+
+**Example solution workflow** (from the brief; suggested, not mandatory):
+
+1. Ingest forecast data from the API.
+2. Assess risk by role and activity: hazard detection, then threshold logic.
+3. Generate AI advice: recommendation and explanation.
+4. Deliver to the user: app, notification, or fallback (offline mode, cached info, simulated SMS).
+
+---
+
+## 3. Roles and the six tasks
+
+| Role | Focus | Main question | Planning horizon |
+|---|---|---|---|
+| **Site Manager** | Planning, scheduling, resource optimization, H&S compliance | "Which days next week are suitable for field work?" | up to **7 days** |
+| **Site Technician** | Personal safety and task feasibility | "Will it be safe to work tomorrow?" | **24 hours** |
+
+The Site Manager wants early weather-risk alerts for the coming week, suitable days and windows,
+and less technician idle time. The Site Technician wants clear, simple alerts for the next
+working day, a direct "is it safe?" answer, and the main hazards with a recommended action.
+
+| # | Task | Role | Priority | Required continuous window | Key risks | What makes it distinct |
+|---|---|---|---|---|---|---|
+| 3.1 | Site access and work authorization | Manager | Critical | the **whole working period** | lightning, strong wind, heavy precipitation, snow/ice, extreme temperatures, poor visibility | daily go/no-go for entering the farm; broadest envelope |
+| 3.2 | Major corrective maintenance | Manager | High | **≥ 5 h** | crane instability, wind/gusts, lightning, heat/cold stress, precipitation, slippery surfaces, icing | heavy components, cranes, several technicians, long exposure |
+| 3.3 | Crane operation | Manager | Medium | **≥ 4 h** | suspended-load instability, gusts, lightning, poor visibility, precipitation, icing | more wind-sensitive than general maintenance |
+| 3.4 | Blade replacement (severe damage / burnout) | Technician | Critical | **≥ 5 h** | uncontrolled blade movement, strong gusts, crane instability, lightning, precipitation, icing, reduced visibility | **most wind-sensitive** task |
+| 3.5 | Blade delamination repair | Technician | High | **≥ 3 h** | gusts at height, lightning, precipitation, moisture, icing, temperature-dependent curing | combines wind, moisture and temperature |
+| 3.6 | Tower / nacelle inspection or troubleshooting | Technician | Medium | **≥ 2 h** | lightning, strong wind during access, ice fall, precipitation, heat/cold exposure | shortest, least restrictive |
+
+**Scope:** a team may **focus on one role and one scenario**, or optionally support all of them.
+All teams get the same six task definitions, locations and time periods on the day.
+
+---
+
+## 4. Decision rules: how the organizers define Go / Delay / No-Go
+
+The organizers' suggested meaning (Q&A section 3):
+
+- **GO**: all of the task's weather criteria are met **throughout the required continuous window**.
+  Final operational authorization stays with a **human**; the app only recommends.
+- **DELAY**: the planned window is unsuitable, but a suitable window exists **later** in the evaluated period.
+- **NO-GO**: no suitable window anywhere in the evaluated period.
+
+Telling DELAY apart from NO-GO correctly is explicitly called important.
+
+Rules for windows:
+
+- **All** relevant variables must meet their thresholds **at the same time**, for the **whole** window.
+- The window must be **continuous**. It cannot be split into separate intervals.
+- No extra rules are needed: no mandatory waiting periods, no start-time restrictions, and no
+  modelling of individual steps that cannot be interrupted (such as resin application).
+- The thresholds already cover **both worker safety and repair quality**, such as curing conditions.
+- Thresholds arrive **on the hackathon day as a CSV file**, for all six tasks.
+
+**Example thresholds** (workshop slide: blade delamination repair, Hardegsen, next 24 h;
+labelled *"example thresholds, not operational"*). All must hold for **≥ 3 consecutive hours**:
+
+| Variable | Threshold |
+|---|---|
+| Mean wind speed | < 10 m/s |
+| Wind gusts | < 12 m/s |
+| Lightning probability | < 5 % |
+| Precipitation | < 1 mm/hour |
+| Temperature at 2 m | > −5 °C |
+| Relative humidity | < 95 % |
+
+Example output from the slides:
+
+- **Go**, "Perform the task between 08:00 and 12:00".
+- Why: "Wind is acceptable in the morning, but lightning probability increases after 14:00."
+
+The brief's version of the same example shows a *Safety status* of "Caution" together with
+the recommended action and the reason.
+
+**On the hackathon day the organizers will give us:**
+
+- the variable identifiers and what each one means,
+- the units,
+- the threshold CSV,
+- the locations,
+- the evaluation periods.
+
+---
+
+## 5. The weather API (MyWeather&Energy forecast data)
+
+### Access
+
+- **Endpoint:** `POST https://fnsbxsrvsdsdojwe01-g3d8a4ajdmg4dtaw.westeurope-01.azurewebsites.net/api/timeseries/simulation/json`
+- **No** key, token or registration. **No** rate limits. The test API **is** the event API.
+- **No CORS headers**, so browsers block direct calls. See section 12 for how the app handles this.
+- The brief says data comes as JSON or CSV. We use the `/json` endpoint above.
+
+### Request body (JSON)
+
+```json
+{
+  "from": 1735689600000,
+  "to":   1735776000000,
+  "coordinates": [{ "lat": 52.27, "lon": 8.444 }],
+  "variables": ["ws_100m", "wg_100m", "lpi", "tp", "t_2m", "r_50m"]
+}
+```
+
+- `from` / `to` are epoch **milliseconds**, UTC. **(observed)** Both ends are inclusive:
+  09:00 → 10:00 returns 7 points.
+- An empty `variables` list returns **all** variables. The organizers warn that most of them
+  are irrelevant.
+
+### Response shape (observed)
+
+```json
+{ "from": ..., "to": ...,
+  "data": [ { "coordinate": {"lat":..,"lon":..},
+              "nearestCoordinate": {"lat":..,"lon":..},
+              "variables": [ { "name": "t_2m",
+                               "series": [ {"date": "2025-01-01T09:00:00Z", "value": 4.1}, ... ] } ] } ] }
+```
+
+- Requests snap to the nearest grid point. For example, 52.27 / 8.444 resolves to
+  52.2625 / 8.4138.
+- **Coverage is limited (observed):** **Hardegsen (51.65 N, 9.83 E)**, the workshop's example
+  site, currently returns `nearestCoordinate: null` and **no variables**.
+  52.27 / 8.444 (the brief's Python example) works. **Check every new site** before demoing.
+- Sandbox data covers **2025** dates.
+- The response contains **no units**. Units come with the variable list on the day.
+
+### Data facts (Q&A)
+
+- **10-minute** resolution. Timestamps are in **UTC** (e.g. `2025-01-01T11:20:00Z`).
+- A **fixed historical forecast**, not live and not updated. **Treat it as the current forecast.**
+  It holds past forecasts, not observations of what actually happened.
+- Horizon is up to **10 days**, but assess only the days specified for each task.
+- **No missing values** are expected in the challenge datasets.
+- **Lightning** is a forecast **probability**. There are no real-time strike observations.
+- **Onshore only**. There are no marine variables.
+- The challenge scenarios use **fixed datasets**, not a live feed.
+
+### Variables relevant to the challenge
+
+The Q&A names eight variables; the official identifiers come on the day. The mapping below
+is **our guess** from the identifiers the API returns. Confirm it with the challenge owners.
+
+| Challenge variable | Unit (Q&A) | Likely API identifier(s) | Notes |
+|---|---|---|---|
+| Wind speed | m/s | `ws_10m`, `ws_50m`, `ws_100m`, `ws_150m`, `ws_200m` | The app uses `ws_100m` (around hub height). Which height counts is not confirmed. |
+| Wind gusts | m/s | `wg_10m`, `wg_50m`, `wg_100m`, `wg_150m` | The app uses `wg_100m`. |
+| Temperature at 2 m | °C | `t_2m` | Also `t_50m` … `t_200m`. |
+| Relative humidity | % | `r_50m`, `r_100m`, `r_150m`, `r_200m` | **No `r_2m`** in the list. The app uses `r_50m`. |
+| Precipitation | mm | `tp` | **Unclear whether this is per 10 min or a rate.** The threshold is in mm/**hour**, so confirm before comparing. |
+| Ice on blades | kg/m² | probably `ia_bld1`, `ia_bld2`, `ia_bld3` (maybe `ia_cyl`) | **Not used by the app yet.** |
+| Heat stress index | °C | **not found** among the 56 identifiers | Ask on the day. It may be added or may need computing. |
+| Lightning probability | % | probably `lpi` | Confirm it really is a % probability. |
+
+The other identifiers in the full list are:
+
+- `wd_*`: wind direction
+- `sf`: probably snowfall
+- `sp`: surface pressure
+- `vis`: visibility
+- `d_2m`: dew point
+- `sl`
+- `den_*`: air density
+- `ic_*`, `lwc_*`, `mvd_*`: icing physics
+- `*dswrf`: radiation
+
+The organizers say these are not needed. `vis` and `d_2m` could still help explanations,
+since poor visibility and moisture appear among the key risks. Thresholds, though, come only
+from the official CSV.
+
+### Data rules
+
+- Weather data **must come only from this API**. No other weather sources.
+- Other external services are allowed: maps, translation, simulated SMS, and so on.
+- Data may be processed, stored and cached freely, and **may be sent to external LLMs**.
+- **Synthetic data is allowed** to demonstrate edge cases, but it **must be clearly labelled** as synthetic.
+- The demo may use **cached** data. It does not have to call the API live.
+
+---
+
+## 6. Minimum functional requirements (must work LIVE in the final demo)
+
+From brief section 5. The Q&A repeats several times that these must run during the demonstration.
+
+1. **Risk intelligence**
+   - Connect to the API and consume forecast data.
+   - Identify the hazards relevant to the selected activity.
+   - Combine variables into one operational risk view.
+2. **AI-powered decision support**
+   - Turn the data into a **simple risk level**.
+   - Give a **concise recommendation**.
+   - **Explain it in plain language.**
+3. **Mobile-first UX**
+   - Designed for a phone.
+   - Understandable **within seconds**.
+   - Built for field staff, not weather experts.
+4. **Alerting concept**
+   - Show how alerts reach the user: app notification, fallback logic, or simulated SMS/broadcast.
+   - A real telecom integration is **not** required; simulating it is fine.
+5. **Cost and scalability**
+   - Explain how the solution could be deployed cost-effectively at scale.
+
+What the Q&A says about expectations:
+
+- A **partially functional prototype** is expected, covering the basic workflow: forecast
+  data → task risk assessment → clear recommendation.
+- A **clickable mock-up alone is not enough**. A UX/architecture-only prototype is not enough either.
+- **A simpler prototype that meets the minimum beats a more ambitious concept that does not.**
+- Optional features may be **simulated or just explained** in the pitch.
+
+---
+
+## 7. Optional advanced ideas and maturity levels
+
+Optional features (they strengthen the proposal):
+
+- **Role-aware alerts**: the same weather produces different alerts for technician and manager.
+- **Activity-aware recommendations**: risk logic changes per task.
+- **Scenario simulator / what-if questions**, for example:
+  - "Can I move this task from Tuesday to Wednesday?"
+  - "Can one technician safely do two tasks at the same site tomorrow?"
+  - "What is the earliest window for this activity?"
+- **Offline / low-connectivity mode**: cached data, a degraded mode, fallback alerts.
+
+Suggested maturity levels:
+
+1. **Weather Hazard Monitor**: visualization, simple thresholds and alerts.
+2. **Role / Activity-Aware Assistant**: per-role and per-task thresholds, tailored recommendations.
+3. **AI Decision Support**: natural-language explanations, best work windows, summaries, what-if.
+4. **Resilient / Offline Alerting**: cached mode, fallback communication, simulated SMS/broadcast/emergency logic.
+
+---
+
+## 8. AI and LLM use
+
+- The organizers provide **no** LLM access, neither for coding nor inside the app. Our own tools
+  and models are allowed.
+- Options they suggested (check current pricing, limits and data terms before relying on any):
+  - **Groq**: free API access to several LLMs and an official Python library. The organizers
+    called it "a good recommendation". **This app uses Groq.**
+  - **Google Agent Development Kit (ADK)** with the Gemini API. The free tier includes
+    **Gemini 3.5 Flash**; you need your own key, and limits apply.
+  - **Ollama**: local open models, no key needed, if the laptop has enough resources.
+- **No restrictions** on sending weather data, coordinates or operational context to external
+  LLMs. Hosted and local models are both acceptable.
+- On the AI contribution, the organizers called **"deterministic safety engine + LLM for
+  explanations, natural-language questions and what-if rescheduling" a welcome approach**.
+  No approach is mandatory.
+- The workshop wrap-up says AI should go **beyond checking thresholds**: use context to explain
+  risks and recommend suitable actions. What-if rescheduling is the suggested optional extra.
+- There is a prize for **Most Innovative Use of AI** (section 10).
+
+---
+
+## 9. Connectivity, offline and alerts
+
+- Technicians use **mobile devices** on site. Connectivity can be slow, unreliable or absent.
+  **Do not assume** mobile data, SMS or calls will always work.
+- "Low connectivity" covers both slow/unreliable links and fully offline sites.
+- **Offline mode is optional**, not mandatory, but it is encouraged as an extra. Cached forecasts
+  with **clear freshness warnings** are an acceptable way to handle it.
+- Hosting of the AI assistant is not prescribed (cloud or something connectivity-tolerant).
+- Alerts must be **shown** reaching the user, but may be **simulated**.
+- For the cost criterion, explain how fallback channels scale. For example, paid SMS costs grow
+  with the number of technicians.
+
+---
+
+## 10. Deliverables, submission, pitch and judging
+
+**Deliver** (brief section 9):
+
+1. a prototype: mobile app, web app, dashboard, assistant, or a hybrid,
+2. a short **user journey**: who the user is, their problem, how we help,
+3. a brief **technical approach**: API/data use, alert generation, use of AI,
+4. a short **deployment concept**: scalability, and what it would take to make it real.
+
+**Submission and pitch**
+
+- Code goes in a **private GitHub repository** with **access granted to the organizers**.
+  The current remote is `github.com/Harshul-18/WeDriGo`: make sure it is private and shared
+  with them.
+- A **live demonstration** is required.
+- The **pitch is 3 minutes, in English**, in any format we like. It must make the idea clear and
+  contain everything needed to develop it further.
+- **The app must be in English.** Multilingual support is an optional plus; the UX criterion
+  mentions "several languages".
+- Preparing in advance is allowed and recommended: API client, app template, prompts, designs,
+  slide template, open-source libraries. Not all code has to be written on 3 December.
+
+**Jury criteria.** All six carry **equal weight**. *Cost and scalability* breaks ties between
+close teams, and the slide calls it a "key criterion".
+
+| Criterion | What they look for |
+|---|---|
+| Innovation and creativity | Original, scalable ideas beyond standard safety tools |
+| Technical feasibility | Reusable AI integrating weather APIs, geolocation and messaging; **MVP achievable within 4 months** |
+| Cost and scalability | Minimal recurring cost to reach **thousands of technicians worldwide** (ignore the weather API's cost) |
+| User experience | Simple, clear alerts that work offline, with low connectivity, and in several languages |
+| Safety and business impact | Accurate real-time alerts and practical guidance that reduce exposure to severe weather |
+| Pitch and vision | A clear, persuasive pitch of the approach, impact and future of the MVP |
+
+**Prizes** (a team can win **at most one**):
+
+- **€3,000**: Best Project Overall
+- **€1,500**: Greatest Security Impact
+- **€1,500**: Most Innovative Use of AI
+
+**Incubathon:** ideas are selected **on the hackathon day**, and **four projects** continue
+from January to June 2027, as an independent project or a bachelor's/master's thesis. Credits
+depend on the format and the university.
+
+**Ownership:** code and idea **belong to the students**. Siemens Energy gets a
+**non-exclusive, royalty-free** right to use, modify and publish them. We can keep using and
+sharing our work.
+
+---
+
+## 11. Our app: WeDriGo ("Weather Driven Go")
+
+A Flutter app that turns a wind-farm forecast into **Go / Delay / No-Go** for a planned
+maintenance task.
+
+### Stack
+
+- Flutter stable (3.50.1 on this machine), Dart SDK `^3.14.0`.
+- Packages:
+  - `http`: API calls
+  - `shared_preferences`: offline cache
+  - `cupertino_icons`
+  - `material_ui`: declared in `pubspec.yaml` but not imported anywhere
+- Lints: `flutter_lints`.
+- Platforms: web, Android, iOS, Linux, macOS, Windows.
+
+### Files
+
+| File | Role |
+|---|---|
+| `lib/main.dart` | UI (`SafetyCheckScreen`): pickers for site, task, date and start time (UTC), a **Check** button, a result card with a coloured Go/Delay/No-Go badge, the safe window and the reason. Caches the last result. |
+| `lib/weather.dart` | API client. `fetchWeather()` posts the request (15 s timeout); `parseWeatherResponse()` flattens it into time-sorted `WeatherRow`s (time → {variable: value}). On web it calls the page's own origin `/api/...` (dev-server proxy); elsewhere it calls the API host directly. Has a debug `main()` (note: it uses lon **7.444**, not the site's 8.444). |
+| `lib/rules.dart` | Data model: `LimitRule` (variable, max/min, threshold, unit), `TaskRule` (id, label, required hours, limits, `isAssumption`), `Site`. Holds the hard-coded `sites` and `taskRules` maps. |
+| `lib/engine.dart` | Deterministic safety engine: `checkRow()` → `findSafeWindows()` → `evaluateSafety()` → `SafetyResult` (decision, best window, reason, JSON round-trip for the cache). |
+| `lib/groq_explanation.dart` | `explainWithGroq(reason)`: sends the engine's reason sentence to Groq (`llama-3.3-70b-versatile`). The system prompt tells the model to rewrite it in one short sentence for a technician **without changing the decision, times or hazards**. The key comes from `--dart-define=GROQ_API_KEY=...`. **Not yet called from the UI.** |
+| `test/widget_test.dart` | Engine tests (Go, Delay and No-Go cases with synthetic rows) and a smoke test that the screen renders. |
+| `web_dev_config.yaml` | Dev server on `localhost:8080`; proxies `/api/` to the weather API host to get around missing CORS. |
+
+### Current configuration
+
+- **Site:** Osnabrück only (52.27, 8.444).
+- **Tasks:**
+  - `blade_delamination_repair`: 3 h, uses the **workshop example thresholds** (§4) mapped to
+    `ws_100m`, `wg_100m`, `lpi`, `tp`, `t_2m`, `r_50m`.
+  - `crane_operation`: 4 h, **placeholder limits**, labelled `[assumption]` in the UI.
+  - `tower_inspection`: 2 h, **placeholder limits**, labelled `[assumption]` in the UI.
+- **Defaults:** date 2025-01-01, start time 08:00 UTC. The date picker only allows 2025.
+
+### How the engine decides
+
+1. Fetch the selected **UTC calendar day**, 00:00 → 24:00.
+2. Mark each 10-minute row as OK or not. A row fails on the **first** limit it breaks, or if a
+   variable is missing.
+3. Join consecutive OK rows into windows (each row counts as 10 minutes). Keep windows
+   ≥ the task's required hours.
+4. Decide:
+   - **Go**: the planned interval [start, start + required hours] fits inside a window.
+   - **Delay**: no fit, but some window exists. It shows the first window starting at or after
+     the planned start; if there is none, the **first window of the day**.
+   - **No-Go**: no window, or no data at all.
+
+### Offline behaviour
+
+- After each successful check, the `SafetyResult` is saved in `shared_preferences`
+  (`last_safety_result`).
+- If the API call fails, the cached result is shown with "Offline or API error — showing
+  cached result."
+- On app start, the last cached result is shown, marked as cached.
+
+---
+
+## 12. Running, testing and environment notes
+
+```bash
+flutter pub get
+flutter test            # engine + widget tests
+flutter analyze
+```
+
+**Web (works on the Chromebook):**
+
+```bash
+flutter run -d web-server
+```
+
+- Open **http://localhost:8080** in the normal ChromeOS Chrome.
+- This machine is a **Chromebook Linux container**: `flutter run -d chrome` fails with
+  "No supported devices found" because Chrome lives on the ChromeOS side.
+- If the page doesn't load, add port 8080 under ChromeOS Settings → Developers → Linux →
+  Port forwarding.
+- The `/api/` proxy exists **only in the Flutter dev server**. A `flutter build web` build on
+  static hosting has no proxy, so a hosted web demo needs its own proxy or backend.
+- The README's paragraph saying **Check** "can fail in the browser" predates the proxy and is outdated.
+
+**Other targets**
+
+- `flutter run -d linux`: desktop build that calls the API directly, with no CORS issue.
+- Android/iOS: see `README.md`.
+
+**Groq explanation**
+
+```bash
+flutter run -d web-server --dart-define=GROQ_API_KEY=<key>
+```
+
+- **Never commit the key.**
+- In a web build the key ends up in the JavaScript bundle, so use it only for local demos.
+- Groq calls from the browser are untested; they may hit CORS like the weather API did.
+
+---
+
+## 13. Gaps between the app and the challenge (candidate to-dos)
+
+Ordered roughly by how much they matter for the **minimum requirements** and the demo.
+
+1. **The AI explanation is not wired in.** `explainWithGroq()` exists but the UI never calls it.
+   Requirement 5.2 ("explain in plain language") and the AI criterion and prize depend on it.
+   Keep the engine's own reason as a fallback when there is no key or no network.
+2. **Delay can point to an *earlier* window.** In `lib/engine.dart` (`evaluateSafety`, Delay
+   branch), if no window starts at or after the planned start, it falls back to `windows.first`.
+   - Example: the only safe window is 02:00–06:00 and the planned start is 12:00 → reported as
+     "Delay" with a window that is already over.
+   - The same happens when the only window starts before the planned time and is too short
+     from there on (window 02:00–14:00, planned 12:00 for 3 h).
+   - The organizers' DELAY means "a suitable window **later** in the evaluated period", so this
+     case should be No-Go, or the window should be clipped to start no earlier than the planned
+     start.
+3. **Thresholds are hard-coded, and only 3 of the 6 tasks exist** (two with made-up limits).
+   - The real thresholds arrive as a **CSV** on the day. Loading or pasting them should take minutes.
+   - Missing tasks: site access (window = whole working period), major corrective maintenance
+     (5 h), blade replacement (5 h).
+4. **Missing variables:** ice on blades and the heat stress index are not requested or checked.
+   Their identifiers must be confirmed (§5).
+5. **Precipitation units:** `tp` is compared directly with the "1 mm/hour" limit, but rows are
+   10-minute steps. Confirm what `tp` means; it may need summing per hour, or a limit of 1/6 mm.
+6. **"No data" becomes No-Go.** An uncovered site (like Hardegsen today) or an empty response
+   currently shows **No-Go**. It should show a separate "unable to assess" state, so the app
+   never presents a data problem as a safety verdict.
+7. **Evaluation period = one UTC calendar day.** Windows that cross midnight are cut. There is
+   no multi-day view, although the Site Manager needs up to 7 days and the slide example uses
+   "next 24 hours". Periods are announced on the day.
+8. **No role selection.** Technician and manager get the same view; role-aware output is an
+   optional idea.
+9. **Times are shown in UTC.** German sites run on CET (UTC+1). Show local time, or label UTC clearly.
+10. **The cache shows no age.** `checkedAt` is stored but never displayed. The Q&A expects
+    cached data with **clear freshness warnings**.
+11. **No alerting demo.** Nothing shows a notification, simulated SMS or broadcast (minimum
+    requirement 5.4).
+12. **Only the first failing rule is reported.** The user doesn't see all active hazards.
+13. Small items:
+    - The README's outdated CORS paragraph.
+    - `weather.dart`'s debug `main()` uses lon 7.444.
+    - The date picker is fixed to 2025.
+    - `material_ui` is unused.
+
+---
+
+## 14. Hackathon-day checklist
+
+1. Get the **variable identifiers, meanings and units**. Update `_weatherVariables` in
+   `lib/weather.dart` and the variables in `lib/rules.dart`.
+2. Get the **threshold CSV** and load it into `taskRules`. Drop the `[assumption]` placeholders.
+3. Get the **locations and evaluation periods**. Add them to `sites` and confirm the API returns
+   data for each one (`nearestCoordinate` not null).
+4. Agree on our **focus**: one role and scenario done well beats all six done badly.
+5. Make sure the minimum requirements **run live**: API → risk → recommendation →
+   plain-language explanation → simulated alert. Keep a **cached or labelled-synthetic
+   fallback** in case the venue network fails.
+6. Prepare the **3-minute English pitch**:
+   - user journey,
+   - technical approach (data, risk logic, AI),
+   - deployment and cost concept (thousands of technicians, low recurring cost, offline fallback costs),
+   - future MVP within 4 months.
+7. Push to the **private GitHub repo** and give the organizers access.
+
+---
+
+## 15. Conventions for working in this repo
+
+- **The safety decision is deterministic** and lives in `lib/engine.dart`. An LLM may explain,
+  summarise or answer what-if questions about it, but must **never change the decision, the
+  times or the hazards**. This matches the Groq system prompt and the organizers' "human keeps
+  final authorization" framing.
+- **Weather data comes only from the organizer API.** Any synthetic or test data must be
+  visibly labelled as synthetic in the UI.
+- **All user-facing text is in English.**
+- Store times in **UTC** internally. Convert only for display.
+- **Never commit API keys.** Pass them with `--dart-define`.
+- Run `flutter test` and `flutter analyze` after changes to the engine or rules. Add a test for
+  each new decision rule (Go, Delay, No-Go and edge cases).
+- When the official thresholds, variables or sites arrive, update this file (§4, §5, §11).
+
+---
+
+## 16. Fake test site (synthetic data for UI checks)
+
+Added on 2 December 2026, to check how the screens look (Go, amber, Delay, No-Go, yellow
+warning, suggestions) without the API and without hunting for the right real day.
+
+- **Site:** `fake_test_site`, shown as **FAKE test site (synthetic data)**, at 0° N 0° E.
+  **Not a real place.** It is the last row of `assets/sites.csv`.
+- **Data:** `assets/fake_forecast.json`. Synthetic 10-minute steps for 1–19 February 2026
+  (UTC), with the same raw variables as `assets/demo_forecast.json` (`ws_10m`, `wg_10m`,
+  `t_2m`, `d_2m`, `r_50m`, `tp`, `lpi`, `ia_bld1`).
+- **Generator:** `tool/make_fake_forecast.dart`. Change the day scenarios in `_scenarios`, then
+  run `dart run tool/make_fake_forecast.dart`.
+- **Never sent to the API.** The file sets `"synthetic": true`. For that site, `loadForecast`
+  (`lib/core/weather.dart`) returns the file's data and makes no network call.
+- **Labelled on screen** as "FAKE test data (synthetic), not a real forecast." under results,
+  and "FAKE test data" as the source of check-ins (§15: synthetic data must be labelled).
+- **Demo clock:** picking the site moves it to **Mon 2 Feb 2026 06:10**. The day pickers offer
+  Mon 2 to Mon 9 February.
+
+**How to use:** Plan → site → **FAKE test site (synthetic data)** → pick a day → **Check**.
+
+What each day shows for the default task, **blade delamination repair at 08:00** (checked by
+running the app's own check on 2 December 2026):
+
+| Day | Fake weather | Result |
+|---|---|---|
+| Mon 2 Feb (demo "today") | calm | Go |
+| Tue 3 Feb (default "tomorrow") | calm | Go, all green |
+| Wed 4 Feb | gusts 10–11.6 m/s all day | Go, amber (close to the 12 m/s gust limit) |
+| Thu 5 Feb | strong wind until about 11:00 | Delay 10:40–13:40, yellow warning, suggests Sat 7 Feb 10:00 |
+| Fri 6 Feb | storm with rain, all day | No-Go, yellow warning, suggests Sat 7 Feb 10:00 |
+| Sat 7 Feb | storm ends 08:30, rain until 09:30 | Delay 10:00–13:00, yellow warning, suggests Sun 8 Feb 00:00 |
+| Sun 8 Feb | dry morning, thunderstorm 13:30–15:00 | Go with a yellow warning, suggests Tue 10 Feb 09:50 |
+| Mon 9 Feb | frost (−8 °C) and ice on the blades | No-Go, yellow warning, suggests Tue 10 Feb 09:50 |
+
+Tue 10 to Thu 19 February are calm after a thaw at about 10:00 on Tue 10. Only the
+yellow-warning search reaches them.
+
+Other tasks, at 08:00:
+
+- **Blade replacement** (stricter wind and ice limits): Wed 4 is a No-Go.
+- **Tower/nacelle inspection:** Mon 9 is a Go (no frost limit).
+- **Manager, Find best days, site access** (07:00–17:00, from Tue 3 Feb): Go, Go, No-Go, No-Go,
+  No-Go, No-Go, Go. The best day is Tue 3 Feb.
+- **Manager, Find best days, crane operation:** Go, Go, Delay, No-Go, Delay, Go, No-Go.
+
+Notes:
+
+- **Every Delay and No-Go here also has a yellow warning.** The warning window
+  (4 h before the start to 4 h after the end) includes the planned slot itself.
+- **Sat 7's suggestion is at midnight**, because the 7-day search does not avoid night hours.
+- **A suggested slot can get its own yellow warning** when the bad weather ends just before it.
+  The last two notes are open questions about the yellow-warning rule (merged from `dev` on
+  2 December).
+- **Replacing `assets/sites.csv`** with the organizers' file on 3 December drops the fake row. Add
+  it back to keep the fake site.
+- **With `--dart-define=WEDRIGO_SERVER=...`** the app uses the server's `sites.csv`, so the fake
+  site only appears if its row is uploaded too.
+- **Take the row out of `assets/sites.csv` before the final demo** if the fake site should not
+  show in the site picker.

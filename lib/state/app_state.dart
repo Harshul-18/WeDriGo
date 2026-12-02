@@ -152,7 +152,7 @@ class AppState extends ChangeNotifier {
     final rules = config.toRuleSet();
 
     final cache = ForecastCache();
-    for (final file in ['assets/demo_forecast.json']) {
+    for (final file in ['assets/demo_forecast.json', 'assets/fake_forecast.json']) {
       try {
         // Decoded here: loadString sends large files to an isolate.
         final bytes = await rootBundle.load(file);

@@ -69,6 +69,7 @@ flutter:
     - assets/sites.csv
     - assets/task_settings.csv
     - assets/demo_forecast.json
+    - assets/fake_forecast.json
 
   fonts:
     - family: Inter

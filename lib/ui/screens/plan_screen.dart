@@ -19,6 +19,7 @@ import 'week_screen.dart';
 /// "Forecast updated at 06:10. Works offline." for the forecast in use.
 String forecastLine(ForecastSnapshot? s) {
   if (s == null) return 'Works offline with saved forecasts.';
+  if (s.synthetic) return 'FAKE test data (synthetic), not a real forecast.';
   if (s.bundled) return 'Bundled demo forecast. Works offline.';
   if (s.fromCache) return 'Offline copy, saved ${formatDayTime(s.fetchedAt)}. Works offline.';
   return 'Forecast updated at ${formatClock(s.fetchedAt)}. Works offline.';
