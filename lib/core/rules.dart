@@ -148,7 +148,11 @@ class TaskSettings {
   /// Longest continuous rope suspension allowed, for rope-access tasks.
   final Duration? maxSuspension;
 
-  const TaskSettings({this.liftHeightM, this.chartGustLimit, this.maxSuspension});
+  /// Time to get down or to safety after this task. Sets when the
+  /// climb-down alarm rings; never changes a decision.
+  final Duration? getDown;
+
+  const TaskSettings({this.liftHeightM, this.chartGustLimit, this.maxSuspension, this.getDown});
 
   static const none = TaskSettings();
 }
@@ -182,6 +186,9 @@ class TaskRule {
   Set<String> get variables => {for (final l in limits) l.sourceVariable};
 
   /// True when WeDriGo adds checks to the organisers' limits.
+  /// Time to get down after this task (task_settings.csv), 20 min if unset.
+  Duration get getDown => settings.getDown ?? const Duration(minutes: 20);
+
   bool get hasExtraChecks => limits.any((l) => l.extra);
 
   /// The task with the organisers' limits only.
@@ -446,16 +453,19 @@ Map<String, TaskSettings> parseTaskSettingsCsv(String csv) {
   final cHeight = header.indexOf('lift_height_m');
   final cChart = header.indexOf('chart_gust_limit_ms');
   final cSuspension = header.indexOf('max_suspension_hours');
+  final cGetDown = header.indexOf('get_down_minutes');
   double? number(List<String> cells, int i) =>
       i < 0 || i >= cells.length || cells[i].isEmpty ? null : double.parse(cells[i]);
   final out = <String, TaskSettings>{};
   for (final line in lines.skip(1)) {
     try {
       final hours = number(line.cells, cSuspension);
+      final getDown = number(line.cells, cGetDown);
       out[line.cells[cTask]] = TaskSettings(
         liftHeightM: number(line.cells, cHeight),
         chartGustLimit: number(line.cells, cChart),
         maxSuspension: hours == null ? null : Duration(minutes: (hours * 60).round()),
+        getDown: getDown == null ? null : Duration(minutes: getDown.round()),
       );
     } on Object catch (e) {
       throw FormatException('task settings CSV line ${line.number}: $e');

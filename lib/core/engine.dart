@@ -406,9 +406,10 @@ TimeSlot? earliestSlot({
 
 class PlanJob {
   final TaskRule task;
-  final String crew;
+  /// Who does it: a person's name today; a group would work the same way.
+  final String assignee;
 
-  const PlanJob(this.task, this.crew);
+  const PlanJob(this.task, this.assignee);
 }
 
 class PlannedJob {
@@ -418,7 +419,7 @@ class PlannedJob {
   /// Assigned slot, or null when the job does not fit.
   final TimeSlot? slot;
 
-  /// Earliest slot the weather allows, ignoring the crew's other jobs.
+  /// Earliest slot the weather allows, ignoring the assignee's other jobs.
   final TimeSlot? weatherSlot;
 
   const PlannedJob(this.job, this.required, this.slot, this.weatherSlot);
@@ -426,9 +427,9 @@ class PlannedJob {
 
 /// Places each job in the earliest suitable slot inside working hours.
 ///
-/// Longer jobs are placed first, and one crew never gets two overlapping
+/// Longer jobs are placed first, and one assignee never gets two overlapping
 /// jobs. Whole-working-period tasks (site access) check the period only and
-/// do not occupy the crew.
+/// do not occupy the assignee.
 List<PlannedJob> planDay({
   required List<WeatherRow> rows,
   required List<PlanJob> jobs,
@@ -451,7 +452,7 @@ List<PlannedJob> planDay({
   for (final i in order) {
     final job = jobs[i];
     final ok = okByTask.putIfAbsent(job.task.id, () => suitableStepTimes(rows, job.task));
-    final crew = job.crew.trim().toLowerCase();
+    final who = job.assignee.trim().toLowerCase();
     weatherSlots[i] = earliestSlot(
       okTimes: ok,
       from: workStart,
@@ -463,10 +464,10 @@ List<PlannedJob> planDay({
       from: workStart,
       to: workEnd,
       required: requiredFor(job),
-      busy: busy[crew] ?? const [],
+      busy: busy[who] ?? const [],
     );
     if (slot != null && !job.task.coversWorkingPeriod) {
-      (busy[crew] ??= []).add(slot);
+      (busy[who] ??= []).add(slot);
     }
     slots[i] = slot;
   }
@@ -636,7 +637,7 @@ TimeSlot? rescheduleSlot({
 }
 
 extension AssessmentTimes on Assessment {
-  /// The end of the work slot: the crew must be on the ground by then.
+  /// The end of the work slot: the technician must be on the ground by then.
   DateTime? get beDownBy => workSlot?.end;
 
   /// The longest run of suitable weather in the assessed period.

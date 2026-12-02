@@ -12,7 +12,7 @@ import '../widgets/segmented_control.dart';
 import '../widgets/sheets.dart';
 import 'demo_panel.dart';
 import 'describe_sheet.dart';
-import 'profile_screen.dart';
+import 'settings_screen.dart';
 import 'result_screen.dart';
 import 'week_screen.dart';
 
@@ -25,9 +25,10 @@ String forecastLine(ForecastSnapshot? s) {
   return 'Forecast updated at ${formatClock(s.fetchedAt)}. Works offline.';
 }
 
-/// "Needs 3 h of suitable weather".
+/// "Needs 3 h of suitable weather · 20 min to get down".
 String needsText(TaskRule t) =>
-    t.window == null ? 'Needs the whole working period' : 'Needs ${formatDuration(t.window!)} of suitable weather';
+    '${t.window == null ? 'Needs the whole working period' : 'Needs ${formatDuration(t.window!)} of suitable weather'}'
+    ' · ${formatDuration(t.getDown)} to get down';
 
 /// The Plan tab for both roles.
 class PlanScreen extends StatefulWidget {
@@ -74,17 +75,10 @@ class _PlanScreenState extends State<PlanScreen> {
                 padding: const EdgeInsets.fromLTRB(AppSizes.page, 0, AppSizes.page, 16),
                 children: [
                   _TopBar(),
-                  LargeTitle('WeDriGo', onLongPress: () => showDemoPanel(context)),
-                  const SizedBox(height: 4),
-                  const Padding(
-                    padding: EdgeInsets.fromLTRB(16, 8, 16, 8),
-                    child: Text('You are…', style: AppText.footnote),
-                  ),
-                  SegmentedControl<Role>(
-                    values: Role.values,
-                    label: (r) => r == Role.technician ? 'Technician' : 'Manager',
-                    selected: app.role,
-                    onChanged: app.setRole,
+                  LargeTitle(
+                    'WeDriGo',
+                    subtitle: '${app.role.label} · ${app.profile?.name ?? ''}',
+                    onLongPress: () => showDemoPanel(context),
                   ),
                   SectionHeader(
                     'Plan your task…',
@@ -122,7 +116,7 @@ class _TopBar extends StatelessWidget {
             alignment: Alignment.centerLeft,
             icon: const Icon(Icons.settings_outlined, color: AppColors.accent, size: 26),
             onPressed: () => Navigator.of(context, rootNavigator: true)
-                .push(MaterialPageRoute(builder: (_) => const ProfileScreen(firstLaunch: false))),
+                .push(MaterialPageRoute(builder: (_) => const SettingsScreen())),
           ),
           const Spacer(),
           PopupMenuButton<String>(

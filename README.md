@@ -16,7 +16,7 @@ flutter devices
 
 `flutter devices` lists the browsers, simulators, and phones this machine can launch.
 
-On first launch the app asks for your name, crew, phone numbers and time to get down. It then opens on the **Plan** tab as a technician at **Hardegsen**, the default site. The sandbox API has no data for Hardegsen yet, so for a demo pick **Osnabrück**: its forecast for 31 Dec 2024 to 5 Feb 2025 ships with the app and works offline.
+On first launch the app asks for your name, phone number (test values are filled in) and role (**Site technician** or **Site manager**). A technician then picks their site manager from a few made-up demo managers; a manager picks their site. The app then shows only that role's screens; **Settings → Debug** switches role or restarts the setup. The sandbox API has no data for Hardegsen yet, so for a demo pick **Osnabrück**: its forecast for 31 Dec 2024 to 5 Feb 2025 ships with the app and works offline.
 
 ## What it does
 
@@ -26,12 +26,12 @@ On first launch the app asks for your name, crew, phone numbers and time to get 
   - **No-Go**: no such window; the screen shows which limit broke and the longest safe stretch.
 - **Yellow warning.** When a task threshold is exceeded within four hours before the planned start or four hours after its planned end, the result shows a yellow warning if that forecast point is at least six hours after the check is run (by the demo clock). The app then searches the following seven days for the earliest safe start and offers **Use suggested time**. The 4 h and 6 h values come from a study of weather fronts in Australia: a first estimate. The warning never changes Go / Delay / No-Go.
 - **Times** are shown in Europe/Berlin local time. A demo clock starts at 06:10 on the site's demo day (`demo_day` in `assets/sites.csv`), because the forecast is historical. Switching site moves the clock to that site's demo day.
-- **Time to get down** (10, 20 or 30 min, in the profile) only sets when the climb-down alarm rings. It never changes a decision.
+- **Time to get down** is set per task (`get_down_minutes` in `assets/task_settings.csv`, 20 min if empty) and shown under each task. It only sets when the climb-down alarm rings. It never changes a decision.
 - **Technician.** Plan a task by form or with **…or describe it** (a rule-based parser, no AI; the mic shows "Voice coming soon"). The result is a full-width coloured banner with the reason and a timeline. **Start task** checks in and opens the active-task screen.
-- **Active task.** Countdown to "be down by", forecast age, and the climb-down alarm. Alerts are confirmed by a tap or by holding a volume button for about 1 second. With no OK in 5 minutes the supervisor is alerted; 15 minutes past "be down by" the crew is marked overdue.
+- **Active task.** Countdown to "be down by", forecast age, and the climb-down alarm. Alerts are confirmed by a tap or by holding a volume button for about 1 second. With no OK in 5 minutes the site manager is alerted; 15 minutes past "be down by" the technician is marked overdue.
 - **Climb-down alarm** (Android and iOS): an exact, full-screen notification that repeats every 25 s until confirmed. It is set on the phone, so it rings without signal. Not available on web.
 - **Simulated SMS.** With phone data off, an update goes by SMS when the phone has had no data for 30 minutes or the climb-down is close. The app shows it on a mock lock screen and SMS thread; nothing is sent.
-- **Manager.** All six tasks, as "Site tasks" and "Technician tasks". **Find best days** gives a 7-day outlook with the best day; a day opens the same banner result with **Assign to a crew**. The **Crews** tab shows who is on site, planned jobs, and a red escalation card with "Call on site radio" and "Call crew lead".
+- **Manager.** All six tasks, as "Site tasks" and "Technician tasks". **Find best days** gives a 7-day outlook with the best day; a day opens the same banner result with **Assign to a technician** (made-up demo technicians, plus yourself for testing). The **Technicians** tab shows who is on site, planned jobs, and a red escalation card with "Call on site radio" and "Call" the technician. Jobs and check-ins belong to one person; there are no crews.
 - **My jobs** (technician): new jobs from the manager with **Check this job**, upcoming and done.
 - **Offline.** Every fetched forecast is kept on the phone and reused without a connection, labelled with its fetch time.
 - **Decision log** under the settings gear, copyable as CSV.
@@ -40,7 +40,7 @@ The app checks forecast weather limits only. The site supervisor gives the final
 
 ### Demo panel
 
-Long-press the large title (**WeDriGo**, **Active task**, **My jobs** or **Crews**) to open it. Everything in it is simulated:
+Long-press the large title (**WeDriGo**, **Active task**, **My jobs** or **Technicians**) to open it. Everything in it is simulated:
 
 - Demo clock **+10 / +30 / +60 min** and **Reset clock**
 - **Phone data** on/off
@@ -53,7 +53,7 @@ Demo path: Osnabrück, blade delamination repair tomorrow 08:00 → **Check** (D
 
 ```
 lib/core/   decision engine, rules, weather, formatting (no Flutter UI)
-lib/data/   repositories (profile, jobs, control room), demo clock, alarms, log
+lib/data/   repositories (profile, jobs, control room), demo people, demo clock, alarms, log
 lib/state/  AppState: the one ChangeNotifier the screens read
 lib/ui/     theme, widgets, screens
 lib/ai/     interfaces: ExplanationProvider, FormFiller, HandsFreeConfirmation

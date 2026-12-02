@@ -630,3 +630,30 @@ Notes:
   site only appears if its row is uploaded too.
 - **Take the row out of `assets/sites.csv` before the final demo** if the fake site should not
   show in the site picker.
+
+---
+
+## 17. Setup, roles and people (changed 2 December 2026)
+
+- **Setup** (`lib/ui/screens/setup_screen.dart`): step 1 asks for name, phone and role, with
+  test values filled in (after **Restart setup**, the previous answers). In step 2 a
+  **technician** picks their site manager, and a **manager** picks their site. Old profiles
+  (with a crew) run the setup again.
+- **Time to get down belongs to the task**, not the person: `get_down_minutes` in
+  `assets/task_settings.csv` (placeholders: 15–30 min, 20 if empty), read as `TaskRule.getDown`.
+  It sets the climb-down alarm only.
+- **One role per person.** The Plan screen has no role toggle any more. Only
+  **Settings → Debug** switches role or restarts the setup (`AppState.switchRole`,
+  `AppState.restartSetup`).
+- **No crews.** The challenge never mentions crews, so jobs (`AssignedJob.assignee`) and
+  check-ins (`CheckIn.technician`) belong to **one person, by name**. The manager's tab is
+  **Technicians**. The fields use neutral names so a group could be added back as another
+  kind of assignee.
+- **People are made up.** `lib/data/people.dart` has three demo site managers (Lea Hoffmann's
+  site is the fake test site) and three demo technicians. There is no user database.
+- **Backend.** The only server is the optional Cloudflare Worker in `deploy/` (settings CSVs,
+  weather endpoint, Groq key). It is used only with `--dart-define=WEDRIGO_SERVER=...`.
+  Profiles, jobs, check-ins, alerts and the decision log stay on each phone
+  (`shared_preferences`), so a manager's phone and a technician's phone do not share anything
+  yet. To test assign → My jobs, assign the job to yourself (listed as "This phone, for
+  testing"), then switch role in Settings.

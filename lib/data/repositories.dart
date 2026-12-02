@@ -9,61 +9,71 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// The crews a manager can assign work to.
-const List<String> crewNames = ['Crew 1', 'Crew 2', 'Crew 3'];
+import '../core/rules.dart' show Role;
 
-/// The user of this phone.
+/// The user of this phone: one person with one role.
+///
+/// A technician also names their site manager. Jobs and check-ins belong to
+/// one person (by name). Groups of people could be added later as another
+/// kind of assignee; nothing here assumes there are none.
 class Profile {
   final String name;
-  final String crew;
   final String phone;
-  final String supervisorPhone;
+  final Role role;
 
-  /// Time to get down. Sets the climb-down alarm; never changes a decision.
-  final int descentMinutes;
+  /// Technician only: the site manager they report to. Empty for a manager.
+  final String managerName;
+  final String managerPhone;
 
   const Profile({
     required this.name,
-    required this.crew,
     required this.phone,
-    required this.supervisorPhone,
-    required this.descentMinutes,
+    required this.role,
+    this.managerName = '',
+    this.managerPhone = '',
   });
 
-  /// Demo values, shown on the first-launch screen.
-  static const demo = Profile(
-    name: 'Alex',
-    crew: 'Crew 2',
-    phone: '+49 151 0000 0002',
-    supervisorPhone: '+49 151 0000 0099',
-    descentMinutes: 20,
-  );
+  /// Test values: filled in on the setup screen, and used when a screen
+  /// needs a profile before setup is done.
+  static const demo = Profile(name: 'Alex Test', phone: '+49 151 0000 0002', role: Role.technician);
 
-  Duration get descent => Duration(minutes: descentMinutes);
+  Profile copyWith({Role? role}) => Profile(
+        name: name,
+        phone: phone,
+        role: role ?? this.role,
+        managerName: managerName,
+        managerPhone: managerPhone,
+      );
 
   Map<String, dynamic> toJson() => {
         'name': name,
-        'crew': crew,
         'phone': phone,
-        'supervisorPhone': supervisorPhone,
-        'descentMinutes': descentMinutes,
+        'role': role.name,
+        'managerName': managerName,
+        'managerPhone': managerPhone,
       };
 
-  factory Profile.fromJson(Map<String, dynamic> j) => Profile(
-        name: j['name'] as String,
-        crew: j['crew'] as String,
-        phone: j['phone'] as String,
-        supervisorPhone: j['supervisorPhone'] as String,
-        descentMinutes: j['descentMinutes'] as int,
-      );
+  /// Null for a profile saved before roles were part of setup, so the
+  /// setup runs again.
+  static Profile? tryFromJson(Map<String, dynamic> j) {
+    final role = j['role'];
+    if (role is! String) return null;
+    return Profile(
+      name: j['name'] as String,
+      phone: j['phone'] as String,
+      role: Role.values.byName(role),
+      managerName: j['managerName'] as String? ?? '',
+      managerPhone: j['managerPhone'] as String? ?? '',
+    );
+  }
 }
 
 enum AssignedStatus { isNew, planned, done }
 
-/// A job a site manager gave to a crew.
+/// A job a site manager gave to one person ([assignee], their name).
 class AssignedJob {
   final String id;
-  final String crew;
+  final String assignee;
   final String siteId;
   final String siteLabel;
   final String taskId;
@@ -80,7 +90,7 @@ class AssignedJob {
 
   AssignedJob({
     required this.id,
-    required this.crew,
+    required this.assignee,
     required this.siteId,
     required this.siteLabel,
     required this.taskId,
@@ -98,7 +108,7 @@ class AssignedJob {
 
   Map<String, dynamic> toJson() => {
         'id': id,
-        'crew': crew,
+        'assignee': assignee,
         'siteId': siteId,
         'siteLabel': siteLabel,
         'taskId': taskId,
@@ -114,7 +124,8 @@ class AssignedJob {
 
   factory AssignedJob.fromJson(Map<String, dynamic> j) => AssignedJob(
         id: j['id'] as String,
-        crew: j['crew'] as String,
+        // 'crew' is what older versions saved.
+        assignee: (j['assignee'] ?? j['crew']) as String,
         siteId: j['siteId'] as String,
         siteLabel: j['siteLabel'] as String,
         taskId: j['taskId'] as String,
@@ -133,6 +144,7 @@ class AssignedJob {
 abstract class ProfileRepository {
   Future<Profile?> load();
   Future<void> save(Profile profile);
+  Future<void> clear();
 }
 
 /// Where assigned jobs are kept.
@@ -153,12 +165,15 @@ class LocalProfileRepository implements ProfileRepository {
   @override
   Future<Profile?> load() async {
     final raw = (await SharedPreferences.getInstance()).getString(_key);
-    return raw == null ? null : Profile.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    return raw == null ? null : Profile.tryFromJson(jsonDecode(raw) as Map<String, dynamic>);
   }
 
   @override
   Future<void> save(Profile profile) async =>
       (await SharedPreferences.getInstance()).setString(_key, jsonEncode(profile.toJson()));
+
+  @override
+  Future<void> clear() async => (await SharedPreferences.getInstance()).remove(_key);
 }
 
 class LocalJobsRepository implements JobsRepository {

@@ -18,7 +18,8 @@ void main() {
   final tasks = parseThresholdsCsv(File('assets/thresholds.csv').readAsStringSync()).tasks;
   final variables = {for (final t in tasks.values) ...t.variables};
 
-  for (final site in sites.values) {
+  // The fake test site has no API data by design (synthetic, CLAUDE.md §16).
+  for (final site in sites.values.where((s) => s.id != 'fake_test_site')) {
     test(
       '${site.label} has data for every threshold variable',
       () async {

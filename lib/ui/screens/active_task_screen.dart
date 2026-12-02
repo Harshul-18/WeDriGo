@@ -190,9 +190,11 @@ class _ActiveTaskScreenState extends State<ActiveTaskScreen> {
                         ] else
                           PillButton("I'm down safely", onPressed: app.finishTask),
                         PillButton(
-                          'Call supervisor',
+                          app.profile!.managerName.isEmpty ? 'Call site manager' : 'Call ${app.profile!.managerName}',
                           style: PillStyle.plain,
-                          onPressed: () => callNumber(context, app.profile!.supervisorPhone),
+                          onPressed: app.profile!.managerPhone.isEmpty
+                              ? null
+                              : () => callNumber(context, app.profile!.managerPhone),
                         ),
                       ],
                     ),

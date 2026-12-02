@@ -104,7 +104,7 @@ Reply with one JSON object only, no other text, with exactly these keys:
  "start": "HH:MM" (24-hour) | null,
  "end": "HH:MM" (24-hour, end of the working period) | null,
  "period_hours": 24 | 48 | 72 | 168 | null (how far ahead to look),
- "climb_down_minutes": number | null (time the crew needs to get down or to safety),
+ "climb_down_minutes": number | null (time the technician needs to get down or to safety),
  "unclear": [short notes on anything you could not map]}
 Use null for anything the user did not say. Never guess a site or task that was not mentioned.
 Write times as the user gave them; the form treats them as UTC.
