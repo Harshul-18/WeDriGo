@@ -15,7 +15,8 @@ class WeekScreen extends StatelessWidget {
 
   const WeekScreen({super.key, required this.week});
 
-  String _window(Assessment? a) {
+  String _window(DayResult day) {
+    final a = day.assessment;
     if (a == null) return 'No forecast data';
     final slot = a.workSlot;
     if (slot == null) return 'No safe window';
@@ -35,6 +36,17 @@ class WeekScreen extends StatelessWidget {
             const Align(alignment: Alignment.centerLeft, child: BackLink('Plan')),
             LargeTitle('This week', subtitle: '${week.task.label} · ${week.site.label} · needs $need'),
             const SizedBox(height: 12),
+            if (week.notice != null) ...[
+              Container(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+                decoration: BoxDecoration(
+                  color: AppColors.delay.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(AppSizes.cardRadius),
+                ),
+                child: Text(week.notice!, style: AppText.footnote),
+              ),
+              const SizedBox(height: 12),
+            ],
             Container(
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
               decoration: BoxDecoration(color: AppColors.card, borderRadius: BorderRadius.circular(AppSizes.cardRadius)),
@@ -51,7 +63,8 @@ class WeekScreen extends StatelessWidget {
                         const SizedBox(height: 2),
                         Text(
                           '${formatSlot(best.assessment!.workSlot!.start, best.assessment!.workSlot!.end)}'
-                          ' · ${formatDuration(best.assessment!.required)} of safe weather',
+                          ' · ${formatDuration(best.assessment!.required)} of safe weather'
+                          '${week.nearbyCheck ? ', clear ${managerWeatherBuffer.inHours} h either side' : ''}',
                           style: AppText.subhead,
                         ),
                       ],
@@ -62,7 +75,7 @@ class WeekScreen extends StatelessWidget {
               for (final d in week.days)
                 _DayRow(
                   day: d,
-                  window: _window(d.assessment),
+                  window: _window(d),
                   highlighted: identical(d, best),
                   onTap: d.assessment == null
                       ? null
@@ -75,8 +88,12 @@ class WeekScreen extends StatelessWidget {
                           )),
                 ),
             ]),
-            const SectionFooter(
-              'Tap a day for details. Forecasts further ahead are less certain, so re-check the day before.',
+            SectionFooter(
+              week.nearbyCheck
+                  ? 'Tap a day for details. From ${managerForecastLeadTime.inHours} h after the forecast download, '
+                      'a time is No-Go when a limit breaks within ${managerWeatherBuffer.inHours} h before or after it. '
+                      'Forecasts further ahead are less certain, so re-check the day before.'
+                  : 'Tap a day for details. Forecasts further ahead are less certain, so re-check the day before.',
             ),
           ],
         ),

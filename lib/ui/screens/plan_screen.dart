@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/engine.dart' show managerForecastLeadTime, managerWeatherBuffer;
 import '../../core/format.dart';
 import '../../core/rules.dart';
 import '../../core/weather.dart';
@@ -292,6 +293,17 @@ class _ManagerForm extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        InsetCard(children: [
+          FormRow(
+            'Nearby weather check',
+            detail: 'From ${managerForecastLeadTime.inHours} h after the forecast download, a time is No-Go '
+                'when a limit breaks within ${managerWeatherBuffer.inHours} h before or after it.',
+            trailing: Switch.adaptive(
+              value: app.managerTimingCheckEnabled,
+              onChanged: app.setManagerTimingCheckEnabled,
+            ),
+          ),
+        ]),
         InsetCard(children: [
           FormRow('Site',
               trailing: SiteMenu(

@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../ai/interfaces.dart';
 import '../../core/engine.dart';
+import '../../core/explain.dart' show bufferWarning;
 import '../../core/format.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
@@ -68,6 +69,7 @@ class _ResultScreenState extends State<ResultScreen> {
     final app = context.watch<AppState>();
     final color = verdictColor(a.decision);
     final slot = a.workSlot;
+    final buffer = widget.forManager ? a.buffer : null;
     final day = siteDay(a.plannedStart);
     final dayLabel = widget.forManager ? formatDateLong(day) : formatRelativeDay(day, app.clock.today);
     final hours = a.periodEnd.difference(a.plannedStart);
@@ -141,6 +143,33 @@ class _ResultScreenState extends State<ResultScreen> {
             child: ListView(
               padding: const EdgeInsets.all(AppSizes.page),
               children: [
+                if (buffer != null) ...[
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 18),
+                    decoration: BoxDecoration(
+                      color: AppColors.delay.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(AppSizes.cardRadius),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('Nearby weather warning', style: AppText.headline),
+                        const SizedBox(height: 6),
+                        Text(bufferWarning(buffer), style: AppText.body),
+                        if (buffer.status == BufferStatus.breached) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            slot == null
+                                ? 'No other time in working hours stays clear, so this day is No-Go.'
+                                : 'Moved to ${formatSlot(slot.start, slot.end)}.',
+                            style: AppText.body.copyWith(fontWeight: FontWeight.w600),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                ],
                 Container(
                   padding: const EdgeInsets.fromLTRB(20, 16, 20, 18),
                   decoration: BoxDecoration(

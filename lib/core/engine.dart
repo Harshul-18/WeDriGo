@@ -16,6 +16,12 @@ enum Decision {
 
 const Duration forecastStep = Duration(minutes: 10);
 
+/// Manager's nearby weather check: task start and end times at least this
+/// long after the forecast download also need [managerWeatherBuffer] of
+/// clear weather around them. Earlier times get only the normal check.
+const Duration managerForecastLeadTime = Duration(hours: 6);
+const Duration managerWeatherBuffer = Duration(hours: 4);
+
 /// Rounds [time] up to the next 10-minute forecast step.
 DateTime alignToStep(DateTime time) {
   final ms = time.toUtc().millisecondsSinceEpoch;
@@ -68,6 +74,195 @@ class TimeSlot {
 
   bool overlaps(TimeSlot other) =>
       start.isBefore(other.end) && other.start.isBefore(end);
+}
+
+enum BufferStatus {
+  /// No limit breaks in the checked buffer.
+  clear,
+
+  /// A limit breaks within the buffer: the slot is No-Go.
+  breached,
+
+  /// No limit breaks, but some steps have no forecast data.
+  unverified,
+}
+
+/// Result of the nearby weather check for one slot.
+class BufferCheck {
+  final TimeSlot slot;
+  final BufferStatus status;
+
+  /// First step in the buffer where a limit breaks.
+  final StepCheck? breach;
+
+  /// First step in the buffer without forecast data.
+  final DateTime? missingAt;
+
+  /// False when the start was before the cutoff, so only the time after the
+  /// end was checked.
+  final bool checkedBefore;
+
+  const BufferCheck(
+    this.slot,
+    this.status, {
+    this.breach,
+    this.missingAt,
+    this.checkedBefore = true,
+  });
+
+  bool get breachBefore => breach != null && breach!.time.isBefore(slot.start);
+}
+
+/// Download time plus [managerForecastLeadTime].
+DateTime managerCutoff(DateTime downloadTime) => downloadTime.toUtc().add(managerForecastLeadTime);
+
+/// Ranges [from, to) to check around [slot]: the [managerWeatherBuffer]
+/// before the start when the start is at or after [cutoff], and after the
+/// end when the end is at or after [cutoff]. Both outer edges (start − 4 h,
+/// end + 4 h) are included.
+List<(DateTime, DateTime)> bufferRanges(TimeSlot slot, DateTime cutoff) => [
+      if (!slot.start.isBefore(cutoff)) (slot.start.subtract(managerWeatherBuffer), slot.start),
+      if (!slot.end.isBefore(cutoff))
+        (slot.end, slot.end.add(managerWeatherBuffer).add(forecastStep)),
+    ];
+
+/// Checks the weather within [managerWeatherBuffer] before and after [slot]
+/// (the slot itself is the normal check's job). Only times from [cutoff]
+/// onwards count: a slot that starts before it is checked after its end only,
+/// and a slot that ends before it is not checked at all.
+BufferCheck checkSlotBuffer({
+  required Map<DateTime, WeatherRow> rowsByTime,
+  required TaskRule task,
+  required TimeSlot slot,
+  required DateTime cutoff,
+}) {
+  final ranges = bufferRanges(slot, cutoff);
+  DateTime? missingAt;
+  for (final (from, to) in ranges) {
+    for (var t = alignToStep(from); t.isBefore(to); t = t.add(forecastStep)) {
+      final row = rowsByTime[t];
+      if (row == null) {
+        missingAt ??= t;
+        continue;
+      }
+      final step = checkStep(row, task);
+      final real = [for (final b in step.breaches) if (b.value != null) b];
+      if (real.isNotEmpty) {
+        return BufferCheck(slot, BufferStatus.breached,
+            breach: StepCheck(t, real), checkedBefore: !slot.start.isBefore(cutoff));
+      }
+      if (!step.ok) missingAt ??= t;
+    }
+  }
+  return BufferCheck(
+    slot,
+    missingAt == null ? BufferStatus.clear : BufferStatus.unverified,
+    missingAt: missingAt,
+    checkedBefore: !slot.start.isBefore(cutoff),
+  );
+}
+
+/// First 10-minute step in [from, to) with no row, or null when all are there.
+DateTime? firstMissingStep(Map<DateTime, WeatherRow> rowsByTime, DateTime from, DateTime to) {
+  for (var t = alignToStep(from); t.isBefore(to); t = t.add(forecastStep)) {
+    if (!rowsByTime.containsKey(t)) return t;
+  }
+  return null;
+}
+
+/// The manager's verdict for one working period with the nearby weather
+/// check: a slot is only usable when every limit holds during it and within
+/// [managerWeatherBuffer] before and after it (see [checkSlotBuffer]).
+///
+/// Go when such a slot starts at [workStart], Delay when one starts later
+/// that day, otherwise No-Go. When the normal check's slot was ruled out,
+/// [Assessment.buffer] says why.
+Assessment assessManagerDay({
+  required List<WeatherRow> rows,
+  required TaskRule task,
+  required Site site,
+  required DateTime workStart,
+  required DateTime workEnd,
+  required Duration required,
+  required DateTime cutoff,
+}) {
+  final normal = checkTask(
+    rows: rows,
+    task: task,
+    site: site,
+    plannedStart: workStart,
+    required: required,
+    periodEnd: workEnd,
+  );
+  final first = normal.workSlot;
+  if (first == null) return normal;
+
+  final rule = task.organiserRule;
+  final byTime = {for (final r in rows) r.time: r};
+  final ok = suitableStepTimes(rows, rule);
+
+  BufferCheck? rejected;
+  BufferCheck? chosen;
+  for (var start = first.start;
+      !start.add(required).isAfter(workEnd);
+      start = start.add(forecastStep)) {
+    final slot = TimeSlot(start, start.add(required));
+    var holds = true;
+    for (var t = start; t.isBefore(slot.end); t = t.add(forecastStep)) {
+      if (!ok.contains(t.millisecondsSinceEpoch)) {
+        holds = false;
+        break;
+      }
+    }
+    if (!holds) continue;
+    final check = checkSlotBuffer(rowsByTime: byTime, task: rule, slot: slot, cutoff: cutoff);
+    if (check.status == BufferStatus.breached) {
+      rejected ??= check;
+      continue;
+    }
+    chosen = check;
+    break;
+  }
+
+  if (rejected == null) {
+    // The normal slot stands; note when the buffer could not be verified.
+    return chosen?.status == BufferStatus.unverified ? normal.withBuffer(chosen!) : normal;
+  }
+
+  final slot = chosen?.slot;
+  TimeSlot? window;
+  StepCheck? windowEndBreach;
+  if (slot != null) {
+    for (final w in suitableWindows(normal.checks)) {
+      if (!w.start.isAfter(slot.start) && !w.end.isBefore(slot.end)) {
+        window = w;
+        break;
+      }
+    }
+    for (final c in normal.checks) {
+      if (window != null && c.time == window.end) {
+        if (!c.ok) windowEndBreach = c;
+        break;
+      }
+    }
+  }
+  return Assessment(
+    decision: slot == null
+        ? Decision.noGo
+        : (slot.start == normal.plannedStart ? Decision.go : Decision.delay),
+    task: normal.task,
+    site: normal.site,
+    plannedStart: normal.plannedStart,
+    required: normal.required,
+    periodEnd: normal.periodEnd,
+    workSlot: slot,
+    suitableWindow: window,
+    plannedBreach: normal.plannedBreach,
+    windowEndBreach: windowEndBreach,
+    margins: slot == null ? const [] : marginsOver(rows, rule, slot),
+    checks: normal.checks,
+    buffer: rejected,
+  );
 }
 
 List<StepCheck> checkPeriod(
@@ -167,6 +362,11 @@ class Assessment {
   /// What made the verdict stricter than [organiserDecision].
   final List<String> tightenedBy;
 
+  /// Manager's nearby weather check: the slot ruled out by a limit breaking
+  /// within 4 h of it, or the chosen slot when its buffer had missing data.
+  /// Null when the check was off or found nothing to report.
+  final BufferCheck? buffer;
+
   const Assessment({
     required this.decision,
     required this.task,
@@ -183,7 +383,27 @@ class Assessment {
     this.descent = Duration.zero,
     this.organiserDecision,
     this.tightenedBy = const [],
+    this.buffer,
   });
+
+  Assessment withBuffer(BufferCheck check) => Assessment(
+        decision: decision,
+        task: task,
+        site: site,
+        plannedStart: plannedStart,
+        required: required,
+        periodEnd: periodEnd,
+        workSlot: workSlot,
+        suitableWindow: suitableWindow,
+        plannedBreach: plannedBreach,
+        windowEndBreach: windowEndBreach,
+        margins: margins,
+        checks: checks,
+        descent: descent,
+        organiserDecision: organiserDecision,
+        tightenedBy: tightenedBy,
+        buffer: check,
+      );
 
   /// Work plus descent: the continuous window the task needs.
   Duration get needed => required + descent;

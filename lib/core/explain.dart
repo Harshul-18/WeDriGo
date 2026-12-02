@@ -233,8 +233,54 @@ String _clockOrDay(DateTime time, DateTime reference) =>
     siteDay(time) == siteDay(reference) ? formatClock(time) : formatDayTime(time);
 
 /// The "Why" text on the result screen.
+/// The nearby weather check's finding, e.g. "At 16:20, wind gusts is
+/// 13 m/s (limit < 12 m/s), within 4 h after the 11:00–13:00 slot."
+String bufferWarning(BufferCheck c) {
+  final slot = formatSlot(c.slot.start, c.slot.end);
+  final hours = managerWeatherBuffer.inHours;
+  switch (c.status) {
+    case BufferStatus.breached:
+      final b = c.breach!;
+      return 'At ${formatClock(b.time)}, ${describeStep(b)}, '
+          'within $hours h ${c.breachBefore ? 'before' : 'after'} the $slot slot.';
+    case BufferStatus.unverified:
+      return 'Could not verify the $hours-hour buffer around $slot: '
+          'no forecast data at ${formatClock(c.missingAt!)}.';
+    case BufferStatus.clear:
+      return '';
+  }
+}
+
+/// One short line for the week view, e.g. "Wind gusts at 16:20, 4 h buffer".
+String bufferShort(BufferCheck c) {
+  final hours = managerWeatherBuffer.inHours;
+  return switch (c.status) {
+    BufferStatus.breached =>
+      '${c.breach!.breaches.first.rule.label} at ${formatClock(c.breach!.time)}, within $hours h',
+    BufferStatus.unverified => 'Could not verify the $hours h buffer',
+    BufferStatus.clear => '',
+  };
+}
+
 String whyText(Assessment a) {
   final need = formatDuration(a.required);
+  final buffer = a.buffer;
+  if (buffer != null && buffer.status == BufferStatus.breached) {
+    final hours = managerWeatherBuffer.inHours;
+    final warning = bufferWarning(buffer);
+    final slot = a.workSlot;
+    if (slot == null) {
+      return '$warning No $need window in working hours has every limit holding '
+          'during the work and $hours h before and after it.';
+    }
+    return '$warning The first $need window with every limit holding during the work '
+        'and $hours h before and after it starts at ${_clockOrDay(slot.start, a.plannedStart)}.';
+  }
+  final base = _whyText(a, need);
+  return buffer == null ? base : '$base ${bufferWarning(buffer)}';
+}
+
+String _whyText(Assessment a, String need) {
   switch (a.decision) {
     case Decision.go:
       final slot = a.workSlot!;
@@ -267,6 +313,8 @@ String _joinAnd(List<String> parts) {
 
 /// One short line for a day in the manager's week view.
 String dayReason(Assessment a) {
+  final buffer = a.buffer;
+  if (buffer != null) return bufferShort(buffer);
   switch (a.decision) {
     case Decision.go:
       final end = a.windowEndBreach;
