@@ -1,0 +1,7 @@
+# WeDriGo safety settings. They only make a verdict stricter than the organisers' thresholds.
+# lift_height_m: highest point of the boom or hook. chart_gust_limit_ms: crane chart limit for the 3-second gust there (EN 13000 / FEM 5.016). Take both from the crane manual and lift plan.
+# max_suspension_hours: longest continuous rope suspension (AEE rope-access guide: 4 h).
+task_id,lift_height_m,chart_gust_limit_ms,max_suspension_hours
+crane_operation,50,12,
+blade_replacement,100,10,
+blade_delamination_repair,,,4

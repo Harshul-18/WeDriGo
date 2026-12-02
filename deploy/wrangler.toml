@@ -1,0 +1,11 @@
+# Cloudflare Worker for WeDriGo. Run wrangler commands from this folder (deploy/).
+name = "wedrigo"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+
+# Settings store for GET /config. Create it once with:
+#   npx wrangler kv namespace create CONFIG
+# then paste the id it prints below.
+[[kv_namespaces]]
+binding = "CONFIG"
+id = "PASTE_THE_KV_NAMESPACE_ID_HERE"

@@ -1,0 +1,38 @@
+# Example limits for preparation. Blade delamination repair uses the workshop example; the other five tasks are placeholders. Replace this file with the organizers' CSV on 3 December.
+task_id,role,task,window_hours,variable,operator,threshold,unit
+site_access,manager,Site access and authorization,period,wg_10m,<,15,m/s
+site_access,manager,Site access and authorization,period,lpi,<,5,%
+site_access,manager,Site access and authorization,period,tp_1h,<,2,mm
+site_access,manager,Site access and authorization,period,t_2m,>,-10,°C
+site_access,manager,Site access and authorization,period,t_2m,<,35,°C
+site_access,manager,Site access and authorization,period,heat_index,<,32,°C
+major_corrective_maintenance,manager,Major corrective maintenance,5,ws_10m,<,12,m/s
+major_corrective_maintenance,manager,Major corrective maintenance,5,wg_10m,<,15,m/s
+major_corrective_maintenance,manager,Major corrective maintenance,5,lpi,<,5,%
+major_corrective_maintenance,manager,Major corrective maintenance,5,tp_1h,<,1,mm
+major_corrective_maintenance,manager,Major corrective maintenance,5,t_2m,>,-10,°C
+major_corrective_maintenance,manager,Major corrective maintenance,5,t_2m,<,35,°C
+major_corrective_maintenance,manager,Major corrective maintenance,5,ia_bld1,<,0.1,kg/m²
+major_corrective_maintenance,manager,Major corrective maintenance,5,heat_index,<,32,°C
+crane_operation,manager,Crane operation,4,ws_10m,<,9,m/s
+crane_operation,manager,Crane operation,4,wg_10m,<,12,m/s
+crane_operation,manager,Crane operation,4,lpi,<,5,%
+crane_operation,manager,Crane operation,4,tp_1h,<,2,mm
+crane_operation,manager,Crane operation,4,ia_bld1,<,0.05,kg/m²
+blade_replacement,technician,Blade replacement,5,ws_10m,<,8,m/s
+blade_replacement,technician,Blade replacement,5,wg_10m,<,10,m/s
+blade_replacement,technician,Blade replacement,5,lpi,<,5,%
+blade_replacement,technician,Blade replacement,5,tp_1h,<,0.5,mm
+blade_replacement,technician,Blade replacement,5,ia_bld1,<,0.05,kg/m²
+blade_delamination_repair,technician,Blade delamination repair,3,ws_10m,<,10,m/s
+blade_delamination_repair,technician,Blade delamination repair,3,wg_10m,<,12,m/s
+blade_delamination_repair,technician,Blade delamination repair,3,lpi,<,5,%
+blade_delamination_repair,technician,Blade delamination repair,3,tp_1h,<,1,mm
+blade_delamination_repair,technician,Blade delamination repair,3,t_2m,>,-5,°C
+blade_delamination_repair,technician,Blade delamination repair,3,r_50m,<,95,%
+tower_inspection,technician,Tower/nacelle inspection,2,wg_10m,<,15,m/s
+tower_inspection,technician,Tower/nacelle inspection,2,lpi,<,5,%
+tower_inspection,technician,Tower/nacelle inspection,2,tp_1h,<,2,mm
+tower_inspection,technician,Tower/nacelle inspection,2,t_2m,>,-10,°C
+tower_inspection,technician,Tower/nacelle inspection,2,t_2m,<,35,°C
+tower_inspection,technician,Tower/nacelle inspection,2,heat_index,<,32,°C

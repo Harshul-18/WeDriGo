@@ -1,5 +1,5 @@
 name: wedrigo
-description: "A new Flutter project."
+description: "WeDriGo: weather-driven Go / Delay / No-Go for wind-farm tasks."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
@@ -37,6 +37,10 @@ dependencies:
   cupertino_icons: ^1.0.8
   http: ^1.6.0
   shared_preferences: ^2.5.6
+  provider: ^6.1.5+1
+  timezone: ^0.11.2
+  flutter_local_notifications: ^23.0.4
+  url_launcher: ^6.3.3
 
 dev_dependencies:
   flutter_test:
@@ -60,10 +64,22 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
-  # To add assets to your application, add an assets section, like this:
-  # assets:
-  #   - images/a_dot_burr.jpeg
-  #   - images/a_dot_ham.jpeg
+  assets:
+    - assets/thresholds.csv
+    - assets/sites.csv
+    - assets/task_settings.csv
+    - assets/demo_forecast.json
+
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter-Regular.ttf
+        - asset: assets/fonts/Inter-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Inter-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Inter-Bold.ttf
+          weight: 700
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images
