@@ -70,7 +70,20 @@ class WeekResult {
   final List<DayResult> days;
   final ForecastSnapshot snapshot;
 
-  const WeekResult(this.site, this.task, this.days, this.snapshot);
+  /// True when the nearby weather check (4 h buffer) was applied.
+  final bool nearbyCheck;
+
+  /// Why the nearby weather check was switched off, when it was.
+  final String? notice;
+
+  const WeekResult(
+    this.site,
+    this.task,
+    this.days,
+    this.snapshot, {
+    this.nearbyCheck = false,
+    this.notice,
+  });
 
   /// The earliest Go day, else the earliest Delay day.
   DayResult? get bestDay {
@@ -126,6 +139,9 @@ class AppState extends ChangeNotifier {
   static const _roleKey = 'role';
   static const _siteKey = 'site';
   static const _alarmAskedKey = 'alarm_permission_asked';
+  static const _managerTimingCheckKey = 'manager_timing_check_enabled';
+
+  bool managerTimingCheckEnabled = true;
 
   /// Loads the settings (server, saved copy or built-in files), the saved
   /// forecasts, jobs and profile.
@@ -173,6 +189,7 @@ class AppState extends ChangeNotifier {
     state.profile = await state.profiles.load();
     state.assigned = await state.jobsRepository.load();
     state.role = prefs.getString(_roleKey) == 'manager' ? Role.manager : Role.technician;
+    state.managerTimingCheckEnabled = prefs.getBool(_managerTimingCheckKey) ?? true;
 
     final today = clock.today;
     state.tech = TechnicianForm(
@@ -215,6 +232,12 @@ class AppState extends ChangeNotifier {
     role = r;
     notifyListeners();
     (await SharedPreferences.getInstance()).setString(_roleKey, r.name);
+  }
+
+  Future<void> setManagerTimingCheckEnabled(bool enabled) async {
+    managerTimingCheckEnabled = enabled;
+    notifyListeners();
+    await (await SharedPreferences.getInstance()).setBool(_managerTimingCheckKey, enabled);
   }
 
   // ------------------------------------------------------------------ Tasks
@@ -394,33 +417,106 @@ class AppState extends ChangeNotifier {
     final days = [
       for (var i = 0; i < manager.lookAheadDays; i++) manager.fromDay.add(Duration(days: i)),
     ];
-    final snapshot = await loadForecast(
-      site: site,
-      from: siteTimeToUtc(days.first, manager.workStartMinutes),
-      to: siteTimeToUtc(days.last, manager.workEndMinutes),
-      variables: rules.variables,
-      cache: cache,
-    );
+    final workStart = siteTimeToUtc(days.first, manager.workStartMinutes);
+    final workEnd = siteTimeToUtc(days.last, manager.workEndMinutes);
+
+    var nearby = managerTimingCheckEnabled;
+    String? notice;
+    ForecastSnapshot snapshot;
+    Future<ForecastSnapshot> load(Duration buffer) => loadForecast(
+          site: site,
+          from: workStart.subtract(buffer),
+          to: workEnd.add(buffer),
+          variables: rules.variables,
+          cache: cache,
+        );
+    if (nearby) {
+      try {
+        snapshot = await load(managerWeatherBuffer);
+      } on Object catch (e) {
+        // Neither the API nor a saved copy covers the 4 h buffers.
+        snapshot = await load(Duration.zero);
+        nearby = false;
+        notice = 'Nearby weather check switched off: no forecast covers '
+            '${formatDayTime(workStart.subtract(managerWeatherBuffer))} to '
+            '${formatDayTime(workEnd.add(managerWeatherBuffer))} ($e). '
+            'Days were checked without the ${managerWeatherBuffer.inHours}-hour buffer.';
+      }
+    } else {
+      snapshot = await load(Duration.zero);
+    }
     lastSnapshot = snapshot;
-    final results = [for (final d in days) DayResult(d, assessDay(snapshot, site, task, d))];
+
+    // The download time on the demo clock: the demo forecast is historical.
+    final downloaded = snapshot.fetchedAt.isBefore(clock.now) ? snapshot.fetchedAt : clock.now;
+    final cutoff = managerCutoff(downloaded);
+
+    if (nearby) {
+      final byTime = {for (final r in snapshot.rows) r.time: r};
+      for (final d in days) {
+        final start = siteTimeToUtc(d, manager.workStartMinutes);
+        final end = siteTimeToUtc(d, manager.workEndMinutes);
+        if (!end.isAfter(start) || end.isBefore(cutoff)) continue;
+        final from = (start.isAfter(cutoff) ? start : cutoff).subtract(managerWeatherBuffer);
+        final missing = firstMissingStep(byTime, from, end.add(managerWeatherBuffer).add(forecastStep));
+        if (missing != null) {
+          nearby = false;
+          notice = 'Nearby weather check switched off: the forecast '
+              '(${snapshot.sourceLabel.toLowerCase()}) has no data at ${formatDayTime(missing)}, '
+              'which the ${managerWeatherBuffer.inHours}-hour buffer needs. '
+              'Days were checked without it.';
+          break;
+        }
+      }
+    }
+    if (notice != null) {
+      debugPrint('[nearby weather check] $notice');
+      await setManagerTimingCheckEnabled(false);
+    }
+
+    final results = [
+      for (final d in days) DayResult(d, _assessManagerDay(snapshot, site, task, d, nearby ? cutoff : null)),
+    ];
     notifyListeners();
-    return WeekResult(site, task, results, snapshot);
+    return WeekResult(site, task, results, snapshot, nearbyCheck: nearby, notice: notice);
   }
 
   /// One day within working hours. Go when a full window starts at the start
   /// of working hours, Delay when it starts later that day, else No-Go. A
   /// whole-period task needs the whole working period: Go or No-Go only.
-  Assessment? assessDay(ForecastSnapshot snapshot, Site site, TaskRule task, DateTime day) {
+  ///
+  /// With a [cutoff], the nearby weather check also applies: a slot whose
+  /// start or end is at or after [cutoff] needs every limit to hold within
+  /// 4 h before or after it (see [assessManagerDay]).
+  Assessment? _assessManagerDay(
+    ForecastSnapshot snapshot,
+    Site site,
+    TaskRule task,
+    DateTime day,
+    DateTime? cutoff,
+  ) {
     final start = siteTimeToUtc(day, manager.workStartMinutes);
     final end = siteTimeToUtc(day, manager.workEndMinutes);
     final hasData = snapshot.rows.any((r) => !r.time.isBefore(start) && r.time.isBefore(end));
     if (!hasData || !end.isAfter(start)) return null;
+    final required = task.window ?? end.difference(start);
+    if (cutoff != null) {
+      return assessManagerDay(
+        rows: snapshot.rows,
+        task: task,
+        site: site,
+        workStart: start,
+        workEnd: end,
+        required: required,
+        cutoff: cutoff,
+      );
+    }
     return checkTask(
       rows: snapshot.rows,
       task: task,
       site: site,
       plannedStart: start,
-      required: task.window ?? end.difference(start),
+      required: required,
       periodEnd: end,
     );
   }
@@ -441,7 +537,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> assign(Assessment a, String crew) async {
-    final slot = a.workSlot!;
+    final assignedSlot = a.workSlot!;
     assigned.add(AssignedJob(
       id: 'a${clock.now.millisecondsSinceEpoch}',
       crew: crew,
@@ -449,8 +545,8 @@ class AppState extends ChangeNotifier {
       siteLabel: a.site.label,
       taskId: a.task.id,
       taskLabel: a.task.label,
-      start: slot.start,
-      end: slot.end,
+      start: assignedSlot.start,
+      end: assignedSlot.end,
       from: '${profile?.name ?? 'Your'}, site manager',
       assignedAt: clock.now,
     ));
