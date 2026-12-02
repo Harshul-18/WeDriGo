@@ -29,7 +29,9 @@ Future<T?> showAppSheet<T>(BuildContext context, WidgetBuilder builder, {bool ta
                   height: 5,
                   decoration: BoxDecoration(color: AppColors.separator, borderRadius: BorderRadius.circular(3)),
                 ),
-                if (tall) Expanded(child: builder(context)) else builder(context),
+                // Flexible: on a short screen the content's own scroll view
+                // scrolls instead of overflowing.
+                if (tall) Expanded(child: builder(context)) else Flexible(child: builder(context)),
               ],
             ),
           ),

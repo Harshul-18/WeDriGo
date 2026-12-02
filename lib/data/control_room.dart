@@ -267,8 +267,8 @@ List<WeatherRow> addSyntheticStorm(List<WeatherRow> rows, DateTime from) {
         WeatherRow(time: r.time, values: {
           ...r.values,
           'lpi': simulatedLightning,
-          if (r.values['wg_10m'] != null) 'wg_10m': r.values['wg_10m']! + simulatedGustIncrease,
-          if (r.values['ws_10m'] != null) 'ws_10m': r.values['ws_10m']! + simulatedGustIncrease / 2,
+          if (r.values['wg_100m'] != null) 'wg_100m': r.values['wg_100m']! + simulatedGustIncrease,
+          if (r.values['ws_100m'] != null) 'ws_100m': r.values['ws_100m']! + simulatedGustIncrease / 2,
         }),
   ];
 }

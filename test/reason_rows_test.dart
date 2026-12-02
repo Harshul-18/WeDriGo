@@ -80,4 +80,31 @@ void main() {
       expect(r.toString(), isNot(contains('Latest safe start')));
     }
   });
+
+  test('limit summary: worst value, when and how long a limit breaks, broken first', () {
+    // Gusts 5, then 14 for 30 minutes from 08:20, then 11.5 (close to 12).
+    final gusts = <double>[5, 5, 14, 14, 14, 11.5, 11.5, 5, 5, 5, 5, 5];
+    final rows = [
+      for (var i = 0; i < gusts.length; i++)
+        WeatherRow(time: day.add(Duration(hours: 8, minutes: 10 * i)), values: {'wg_10m': gusts[i]}),
+    ];
+    final a = assess(gusts);
+    final s = limitSummaries(a, rows).single;
+    expect(s.worst, 14);
+    expect(s.breaks, isTrue);
+    expect(s.broken, const Duration(minutes: 30));
+    expect(s.firstBreak, day.add(const Duration(hours: 8, minutes: 20)));
+    expect(s.lastBreak, day.add(const Duration(hours: 8, minutes: 40)));
+    expect(s.breakWord, 'too high');
+
+    // Calm except 11.5: holds, but close to the limit.
+    final calm = <double>[5, 5, 11.5, 5, 5, 5, 5, 5, 5, 5, 5, 5];
+    final calmRows = [
+      for (var i = 0; i < calm.length; i++)
+        WeatherRow(time: day.add(Duration(hours: 8, minutes: 10 * i)), values: {'wg_10m': calm[i]}),
+    ];
+    final t = limitSummaries(assess(calm), calmRows).single;
+    expect(t.breaks, isFalse);
+    expect(t.tight, isTrue);
+  });
 }

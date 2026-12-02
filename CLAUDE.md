@@ -9,6 +9,15 @@ Compiled on 2 December 2026 from three organizer documents (not in this repo):
 - `HackSTEM AI Safety Workshop (1).pptx.pdf`: the workshop slides.
 - `HackSTEM_Post-Workshop_Questions_and_Answers.pdf`: the organizers' answers to all teams' questions.
 
+A fourth document, `HackSTEM_challenge_details.docx` (received 2 December 2026), has the
+**official thresholds** for all six tasks (variables `ws_100m`, `wg_100m`, `lpi`, `tp`, `ia_bld1`,
+`t_2m`, `r_100m`), the **sites and dates** (Suderdeich, Schonwohld, Natenstedt, Leiferde, two
+attempts each in 2025), the horizons (manager 5 days, technician 1 day) and working hours
+(08:00–17:00 UTC, every day). All of these are now in the app: `assets/thresholds.csv` and
+`assets/sites.csv` hold the official values (checked against the live API on 2 December: all
+four sites return all seven variables). Where this file still describes placeholders or guessed
+variable names below, the CSVs win.
+
 API facts marked **(observed)** were checked against the live API on 2 December 2026.
 Statements in the docs win over our interpretations; where we guess, we say so.
 
@@ -156,18 +165,24 @@ get the same six task definitions, locations and time periods on the day.
 State as of commit `c23e68c` (2 December 2026). For setup and demo people, see §17.
 
 - **One role per phone.** The role is chosen once in setup; only Settings → Debug switches it.
+- **Select or Describe.** A switch at the top of the Plan tab shows either the pickers or the
+  Describe view. Describe is a **mock** of voice/text input: a text field, a mic button that
+  writes an example sentence, "We understood" and **Use these details**, which fills the shared
+  `PlanForm` and goes back to Select. Parsed by `RuleFormFiller` (`lib/ai/interfaces.dart`).
 - **Which tasks belong to which role** comes from the `role` column of `assets/thresholds.csv`.
-  - A **manager** can check **every** task, under "Site tasks" and "Technician tasks".
+  - A **manager** can check **every** task, in one list (site tasks first): the manager plans
+    and assigns all work on the site, including the technician tasks.
   - A **technician** sees only technician tasks, or all tasks if the CSV has none for technicians.
 
 | | **Site Manager** | **Site Technician** |
 |---|---|---|
 | Setup text | "I plan the week and assign jobs to technicians." | "I work on the turbines and check if a task is safe." |
 | Setup step 2 | picks **their site** | picks **their site manager** ("They get your alerts and assign your jobs.") |
-| Plan tab form | site, **From** day, **Look ahead** 1 / 3 / 7 days, working hours (local time), task | site, day, **Start** time, task |
-| Main button | **Find best days**: a week view with one verdict per day. Site access has to hold for the whole working hours, so each day is Go or No-Go only. | **Check**: one result screen |
-| On the result | **Assign to a technician** | **Start task at HH:MM**, or "Ask manager to check the week" when no start is possible |
-| Second tab | **Technicians**: On site now / Planned / Checked out, with a badge for anyone needing attention | **My jobs**: New from your manager / Upcoming / Done |
+| Plan tab form | **one task list with all six tasks**, site, **From** day. Fixed 5-day horizon and 08:00–17:00 UTC working hours (challenge details §1.1, §3.3) | task list with the 3 technician tasks, site, **Start** (day + time) |
+| Answer (checked automatically on every change) | a card with one verdict per day for 5 days; the status sheet shows **Best day** and **Assign this day**. Tap a day for its detail screen. Site access has to hold for the whole working hours, so each day is Go or No-Go only. | reason rows; the status sheet shows the verdict and, on a Delay, **Start at HH:MM** |
+| Other tabs | **Schedule**: the next 7 days, one row per technician, jobs as task-coloured blocks with a weather dot; pick a task for a weather row (fits / tight / does not fit) and a day for the reasons. **Technicians**: On site now / Planned / Checked out | **My jobs**: New from your manager / Upcoming / Done |
+| Undo | an Undo snackbar after assigning; **Unassign** on the status card, the day detail and the Schedule day | – |
+| ⋮ menu | **People**: all site managers and technicians, today's state and coming jobs | same |
 | During the work | sees each technician's status: OK, climbing down, no reply, overdue, done | Active task screen: "be down by" time, climb-down alarm, "OK, climbing down", "I'm down safely", SMS fallback when there is no data signal |
 | SMS alert wording (`alertText`) | the scheduling consequence: "slot … holds", "Reschedule to …", "Reassign the job." | what to do on site: "work 08:00–12:00, climb down by …", "do not start …" |
 
@@ -175,10 +190,13 @@ Code pointers:
 
 - `Role` enum: `lib/core/rules.dart`
 - Tabs per role: `lib/ui/screens/root_screen.dart`
-- Both forms: `lib/ui/screens/plan_screen.dart` (`_ManagerForm`, `_TechnicianForm`)
+- Shared Plan layout (top bar, Select/Describe switch, task list, status sheet, auto-check): `lib/ui/screens/plan_parts.dart`
+- Plan screens: `technician_plan_screen.dart`, `manager_plan_screen.dart`; `plan_screen.dart` picks one by role
+- One form object for both roles and both input modes: `PlanForm` (`AppState.form`)
 - Task lists: `AppState.siteTasks` and `AppState.technicianTasks` in `lib/state/app_state.dart`
 - Alert wording: `alertText` in `lib/core/explain.dart`
-- Manager-only screens: `week_screen.dart`, `technicians_screen.dart`, `assign_sheet.dart`
+- Manager-only screens: `manager_plan_screen.dart`, `schedule_screen.dart`, `technicians_screen.dart`, `assign_sheet.dart`
+- People overview: `people_screen.dart`; task colours and codes: `lib/ui/widgets/task_style.dart`
 - Technician-only screens: `my_jobs_screen.dart`, `active_task_screen.dart`
 
 ---
@@ -551,10 +569,11 @@ As of commit `c23e68c`. Most gaps from the first version of this file are fixed.
    text and the describe sheet use the rule-based versions in `lib/ai/interfaces.dart`. The
    rule-based text already explains in plain language, but the AI criterion and prize need
    the AI version visible in the demo.
-2. **Limits and sites are placeholders.** Only blade delamination uses the workshop example.
-   Replace `assets/thresholds.csv` and `assets/sites.csv` on the day (§14).
-3. **Variable names are our guesses:** `ws_10m`, `wg_10m`, `lpi`, `ia_bld1` and `tp`.
-   `heat_index` and `rh_2m` are computed on the phone. Confirm all of them on the day (§5).
+2. **Official limits are in** (see the top of this file). Still open: whether `tp` is per
+   10 min or already a rate. The app compares the hourly sum `tp_1h` with the mm/h limits,
+   which is stricter if `tp` is a rate. Ask the challenge owners.
+3. **The crane hook-gust check** (WeDriGo's own, `task_settings.csv`) now scales from
+   `ws_100m` (`hookGustFactorFrom100m`). It is much stricter than the official crane limits.
 4. **Phones don't share data.** A manager's assignment only reaches a technician on the same
    phone (§17).
 5. Small items:
@@ -611,8 +630,10 @@ warning, suggestions) without the API and without hunting for the right real day
 - **Site:** `fake_test_site`, shown as **FAKE test site (synthetic data)**, at 0° N 0° E.
   **Not a real place.** It is the last row of `assets/sites.csv`.
 - **Data:** `assets/fake_forecast.json`. Synthetic 10-minute steps for 1–19 February 2026
-  (UTC), with the same raw variables as `assets/demo_forecast.json` (`ws_10m`, `wg_10m`,
-  `t_2m`, `d_2m`, `r_50m`, `tp`, `lpi`, `ia_bld1`).
+  (UTC), with the official variables (`ws_100m`, `wg_100m`, `t_2m`, `d_2m`, `r_100m`, `tp`,
+  `lpi`, `ia_bld1`). The table below was made with the old placeholder limits; with the
+  official ones the days still show Go, amber, Delay and No-Go, but some verdicts moved
+  (e.g. Mon 9 is now No-Go for every task: ice on the blades).
 - **Generator:** `tool/make_fake_forecast.dart`. Change the day scenarios in `_scenarios`, then
   run `dart run tool/make_fake_forecast.dart`.
 - **Never sent to the API.** The file sets `"synthetic": true`. For that site, `loadForecast`
@@ -644,7 +665,7 @@ yellow-warning search reaches them.
 Other tasks, at 08:00:
 
 - **Blade replacement** (stricter wind and ice limits): Wed 4 is a No-Go.
-- **Tower/nacelle inspection:** Mon 9 is a Go (no frost limit).
+- **Tower/nacelle inspection:** Mon 9 is now a No-Go (official ice limit).
 - **Manager, Find best days, site access** (07:00–17:00, from Tue 3 Feb): Go, Go, No-Go, No-Go,
   No-Go, No-Go, Go. The best day is Tue 3 Feb.
 - **Manager, Find best days, crane operation:** Go, Go, Delay, No-Go, Delay, Go, No-Go.

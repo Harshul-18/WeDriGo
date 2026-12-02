@@ -9,6 +9,7 @@
 import 'engine.dart';
 import 'format.dart';
 import 'rules.dart';
+import 'weather.dart' show WeatherRow;
 
 enum ReasonKind {
   /// All limits hold.
@@ -212,4 +213,79 @@ List<ReasonRow> reasonRows(Assessment a) {
       }
   }
   return rows;
+}
+
+/// One weather limit over a checked period: the worst value, and when and
+/// how long it breaks. For the "Weather vs. limits" table on the day screen.
+class LimitSummary {
+  final LimitRule rule;
+
+  /// Furthest toward (or past) the limit: the highest value for an upper
+  /// limit, the lowest for a lower one. Null when the forecast has none.
+  final double? worst;
+  final DateTime? worstTime;
+
+  /// Total time the limit is broken, and the first and last broken step.
+  final Duration broken;
+  final DateTime? firstBreak;
+  final DateTime? lastBreak;
+
+  const LimitSummary({
+    required this.rule,
+    required this.worst,
+    required this.worstTime,
+    required this.broken,
+    required this.firstBreak,
+    required this.lastBreak,
+  });
+
+  bool get breaks => broken > Duration.zero || worst == null;
+
+  /// Holds everywhere, but within 10 % of the limit somewhere.
+  bool get tight => !breaks && rule.margin(worst!) < rule.tightBand;
+
+  /// "too high" or "too low".
+  String get breakWord => rule.isUpperLimit ? 'too high' : 'too low';
+}
+
+/// Every limit of [a]'s task over its checked period ([Assessment.plannedStart]
+/// to [Assessment.periodEnd]), worst first: broken, then close, then fine.
+/// Built from the same rows and limits as the verdict; it never changes it.
+List<LimitSummary> limitSummaries(Assessment a, List<WeatherRow> rows) {
+  final inPeriod = [
+    for (final r in rows)
+      if (!r.time.isBefore(a.plannedStart) && r.time.isBefore(a.periodEnd)) r,
+  ];
+  final out = <LimitSummary>[];
+  for (final rule in a.task.limits) {
+    double? worst;
+    DateTime? worstTime, first, last;
+    var brokenSteps = 0;
+    for (final r in inPeriod) {
+      final v = rule.valueIn(r.values);
+      if (v == null || !rule.isSatisfied(v)) {
+        brokenSteps++;
+        first ??= r.time;
+        last = r.time;
+      }
+      if (v != null && (worst == null || (rule.isUpperLimit ? v > worst : v < worst))) {
+        worst = v;
+        worstTime = r.time;
+      }
+    }
+    out.add(LimitSummary(
+      rule: rule,
+      worst: worst,
+      worstTime: worstTime,
+      broken: forecastStep * brokenSteps,
+      firstBreak: first,
+      lastBreak: last,
+    ));
+  }
+  int rank(LimitSummary s) => s.breaks ? 0 : (s.tight ? 1 : 2);
+  out.sort((x, y) {
+    final r = rank(x).compareTo(rank(y));
+    return r != 0 ? r : y.broken.compareTo(x.broken);
+  });
+  return out;
 }

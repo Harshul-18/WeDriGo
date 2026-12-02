@@ -47,7 +47,7 @@ class _MyJobsScreenState extends State<MyJobsScreen> {
     final upcoming = [for (final j in jobs) if (j.status == AssignedStatus.planned) j];
     final done = [for (final j in jobs.reversed) if (j.status == AssignedStatus.done) j];
     final ownDone = app.myFinishedChecks;
-    final site = app.siteById(app.tech.siteId).label;
+    final site = app.siteById(app.form.siteId).label;
 
     return Scaffold(
       body: SafeArea(

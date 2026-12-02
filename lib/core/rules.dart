@@ -35,14 +35,15 @@ enum Comparison {
 
 const Map<String, String> variableLabels = {
   'ws_10m': 'Wind speed',
-  'ws_100m': 'Wind speed at 100 m',
+  'ws_100m': 'Wind speed',
   'wg_10m': 'Wind gusts',
-  'wg_100m': 'Wind gusts at 100 m',
+  'wg_100m': 'Wind gusts',
   'lpi': 'Lightning probability',
   'tp': 'Precipitation (10 min)',
   'tp_1h': 'Precipitation (1 h)',
   't_2m': 'Temperature',
   'r_50m': 'Relative humidity at 50 m',
+  'r_100m': 'Relative humidity',
   'rh_2m': 'Relative humidity',
   'd_2m': 'Dew point',
   'heat_index': 'Heat index',
@@ -60,7 +61,7 @@ class LimitRule {
 
   /// For a computed limit: the forecast variable it is worked out from,
   /// multiplied by [scale]. Example: the gust at hook height is
-  /// `ws_10m` × 1.65 at 50 m.
+  /// `ws_100m` × 1.20 at 50 m.
   final String? scaleFrom;
   final double scale;
 
@@ -136,6 +137,14 @@ const String hookGustVariable = 'gust_hook';
 /// Gust factor from the 10 m mean wind to the 3-second gust at height [z]
 /// metres: (z/10)^0.14 + 0.4 (EN 13000 / FEM 5.016).
 double hookGustFactor(double z) => math.pow(z / 10, 0.14) + 0.4;
+
+/// The forecast wind the hook-height gust is worked out from. The official
+/// limits use the 100 m wind (`ws_100m`), so there is no 10 m wind.
+const String hookGustSource = 'ws_100m';
+
+/// [hookGustFactor], but from the 100 m mean wind: the 10 m wind is the
+/// 100 m wind divided by (100/10)^0.14, the same power-law profile.
+double hookGustFactorFrom100m(double z) => hookGustFactor(z) / math.pow(10, 0.14);
 
 /// WeDriGo's extra safety settings for a task, from `assets/task_settings.csv`.
 class TaskSettings {
@@ -223,8 +232,8 @@ class TaskRule {
             op: Comparison.lt,
             threshold: chart,
             unit: 'm/s',
-            scaleFrom: 'ws_10m',
-            scale: double.parse(hookGustFactor(height).toStringAsFixed(3)),
+            scaleFrom: hookGustSource,
+            scale: double.parse(hookGustFactorFrom100m(height).toStringAsFixed(3)),
             labelOverride: 'Gust at ${formatNumber(height)} m hook height',
             extra: true,
           ),

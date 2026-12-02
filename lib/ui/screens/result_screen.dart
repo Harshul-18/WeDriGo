@@ -5,6 +5,8 @@ import '../../ai/interfaces.dart';
 import '../../core/engine.dart';
 import '../../core/explain.dart' show describeStep;
 import '../../core/format.dart';
+import '../../core/reason_rows.dart';
+import '../../core/weather.dart' show WeatherRow;
 import '../../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/basics.dart';
@@ -12,7 +14,7 @@ import '../widgets/buttons.dart';
 import '../widgets/timeline_bar.dart';
 import '../widgets/verdict.dart';
 import 'assign_sheet.dart';
-import 'plan_screen.dart' show forecastLine;
+import 'plan_parts.dart' show sourceNote;
 
 /// Writes the "Why" text. Rule-based for now; an AI version can replace it.
 const ExplanationProvider explanations = RuleExplanation();
@@ -169,14 +171,7 @@ class _ResultScreenState extends State<ResultScreen> {
                     color: AppColors.card,
                     borderRadius: BorderRadius.circular(AppSizes.cardRadius),
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('Why', style: AppText.footnote),
-                      const SizedBox(height: 6),
-                      Text(explanations.explain(a), style: AppText.body),
-                    ],
-                  ),
+                  child: Text(explanations.explain(a), style: AppText.body),
                 ),
                 if (widget.result.warning != null) ...[
                   const SizedBox(height: 12),
@@ -199,12 +194,12 @@ class _ResultScreenState extends State<ResultScreen> {
                   slot: slot,
                   startLabel: widget.forManager ? '00:00' : 'Start',
                 ),
-                const SizedBox(height: 12),
-                Text(
-                  'Green: all limits hold. Amber: close to a limit. Red: a limit breaks. '
-                  'Times are local. ${forecastLine(widget.result.snapshot)}',
-                  style: AppText.caption,
-                ),
+                const SizedBox(height: 16),
+                _LimitTable(a: a, rows: widget.result.snapshot.rows),
+                if (sourceNote(widget.result.snapshot) case final note?) ...[
+                  const SizedBox(height: 12),
+                  Text(note, style: AppText.caption),
+                ],
               ],
             ),
           ),
@@ -214,16 +209,26 @@ class _ResultScreenState extends State<ResultScreen> {
               padding: const EdgeInsets.fromLTRB(AppSizes.page, 8, AppSizes.page, 8),
               child: Column(
                 children: [
-                  if (widget.forManager)
+                  if (widget.forManager) ...[
                     PillButton(
                       'Assign to a technician',
                       onPressed: slot == null ? null : () => showAssignSheet(context, a),
-                    )
-                  else if (_canStart) ...[
-                    PillButton('Start task at ${formatClock(slot!.start)}', busy: _starting, onPressed: _start),
-                    const SizedBox(height: 8),
-                    const Text('Hands busy? Hold a volume button to start.', style: AppText.footnote),
-                  ] else
+                    ),
+                    for (final j in app.jobsFor(a.site.id, a.task.id, day))
+                      TextButton.icon(
+                        style: TextButton.styleFrom(
+                          foregroundColor: AppColors.text,
+                          minimumSize: const Size.fromHeight(AppSizes.touch),
+                          textStyle: AppText.headline,
+                        ),
+                        onPressed: () => unassignWithUndo(context, app, j),
+                        icon: const Icon(Icons.undo_rounded),
+                        label: Text('Unassign ${j.assignee}'),
+                      ),
+                  ]
+                  else if (_canStart)
+                    PillButton('Start task at ${formatClock(slot!.start)}', busy: _starting, onPressed: _start)
+                  else
                     PillButton(
                       'Ask manager to check the week',
                       onPressed: () => showMessage(
@@ -233,8 +238,6 @@ class _ResultScreenState extends State<ResultScreen> {
                             'In this demo nothing is sent.',
                       ),
                     ),
-                  const SizedBox(height: 6),
-                  const Text('WeDriGo checks the weather only.', style: AppText.footnote),
                 ],
               ),
             ),
@@ -302,6 +305,119 @@ class _YellowWarningCard extends StatelessWidget {
               onPressed: onUseSuggestion,
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Every weather limit of the task over the checked hours: the worst
+/// forecast value next to the limit, and when it breaks. Broken limits come
+/// first, so the reason it is not a Go is at the top.
+class _LimitTable extends StatelessWidget {
+  final Assessment a;
+  final List<WeatherRow> rows;
+
+  const _LimitTable({required this.a, required this.rows});
+
+  @override
+  Widget build(BuildContext context) {
+    final all = limitSummaries(a, rows);
+    final broken = all.where((s) => s.breaks).length;
+    return Container(
+      key: const ValueKey('limit-table'),
+      decoration: BoxDecoration(
+        color: AppColors.card,
+        border: Border.all(color: AppColors.cardBorder),
+        borderRadius: BorderRadius.circular(AppSizes.cardRadius),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+            child: Text(
+              broken == 0
+                  ? 'All ${all.length} limits hold'
+                  : '$broken of ${all.length} limits break',
+              style: AppText.title3,
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Text(
+              'Worst forecast value, ${formatSlot(a.plannedStart, a.periodEnd)}',
+              style: AppText.subhead,
+            ),
+          ),
+          for (var i = 0; i < all.length; i++) ...[
+            if (i > 0) const Divider(height: 0.5, thickness: 0.5, indent: 16, color: AppColors.separator),
+            _LimitRow(all[i]),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _LimitRow extends StatelessWidget {
+  final LimitSummary s;
+  const _LimitRow(this.s);
+
+  @override
+  Widget build(BuildContext context) {
+    final r = s.rule;
+    final (IconData icon, Color color, Color fill) = s.breaks
+        ? (Icons.cancel_rounded, AppColors.noGoIcon, AppColors.noGoFill)
+        : s.tight
+            ? (Icons.warning_rounded, AppColors.delayIcon, AppColors.delayFill)
+            : (Icons.check_circle_rounded, AppColors.goIcon, AppColors.goTint);
+    final value = s.worst == null ? '–' : '${formatNumber(s.worst!)}${r.unitSuffix}';
+    final String detail;
+    if (s.worst == null) {
+      detail = 'No forecast value';
+    } else if (s.breaks) {
+      final from = formatClock(s.firstBreak!);
+      final to = formatClock(s.lastBreak!.add(forecastStep));
+      detail = '${s.breakWord[0].toUpperCase()}${s.breakWord.substring(1)} $from–$to'
+          '${s.broken < s.lastBreak!.add(forecastStep).difference(s.firstBreak!) ? ' (on and off, ${formatDuration(s.broken)})' : ''}';
+    } else if (s.tight) {
+      detail = 'Close to the limit at ${formatClock(s.worstTime!)}';
+    } else {
+      detail = 'Holds all day';
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, color: color, size: 24),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(r.label, style: AppText.headline),
+                Text(detail, style: AppText.subhead.copyWith(color: s.breaks ? AppColors.text : null)),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                decoration: BoxDecoration(color: fill, borderRadius: BorderRadius.circular(6)),
+                child: Text(
+                  value,
+                  style: AppText.headline.copyWith(fontWeight: FontWeight.w800, fontFeatures: tabularFigures),
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text('limit ${r.limitText.replaceFirst('<=', '≤').replaceFirst('>=', '≥')}', style: AppText.subhead.copyWith(fontFeatures: tabularFigures)),
+            ],
+          ),
         ],
       ),
     );

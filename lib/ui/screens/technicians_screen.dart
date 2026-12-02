@@ -48,7 +48,7 @@ class TechniciansScreen extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(AppSizes.page, 16, AppSizes.page, 24),
           children: [
-            LargeTitle('Technicians', subtitle: '${app.siteById(app.manager.siteId).label} · Today', onLongPress: () => showDemoPanel(context)),
+            LargeTitle('Technicians', subtitle: '${app.siteById(app.form.siteId).label} · Today', onLongPress: () => showDemoPanel(context)),
             const SizedBox(height: 12),
             if (attention.isNotEmpty)
               _EscalationCard(checkIn: attention.first, now: now)

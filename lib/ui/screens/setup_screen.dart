@@ -42,7 +42,7 @@ class _SetupScreenState extends State<SetupScreen> {
       for (final m in demoManagers) {
         if (m.name == before.managerName) _manager = m;
       }
-      if (before.role == Role.manager) _siteId = app.manager.siteId;
+      if (before.role == Role.manager) _siteId = app.form.siteId;
     }
     _name.addListener(() => setState(() {}));
     _phone.addListener(() => setState(() {}));

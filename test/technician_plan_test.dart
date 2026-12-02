@@ -59,7 +59,7 @@ void main() {
       findsOneWidget,
     );
     // The chosen task is remembered for the next start.
-    expect((await SharedPreferences.getInstance()).getString('technician_task'), 'blade_delamination_repair');
+    expect((await SharedPreferences.getInstance()).getString('plan_task'), 'blade_delamination_repair');
     // The fake data is labelled in the site row (checked above); the extra
     // footer line was removed on request.
 

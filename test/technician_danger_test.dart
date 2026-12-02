@@ -34,7 +34,7 @@ void main() {
     final app = Provider.of<AppState>(tester.element(find.byType(TechnicianPlanScreen)), listen: false);
 
     // Fri 6 Feb 2026 on the fake site is a storm all day: Danger.
-    app.tech.day = DateTime.utc(2026, 2, 6);
+    app.form.day = DateTime.utc(2026, 2, 6);
     await tester.tap(find.byKey(const ValueKey('task-dropdown')));
     await tester.pumpAndSettle();
     await tester.runAsync(() async {
@@ -61,7 +61,7 @@ void main() {
 
     // Tell the site manager: one simulated SMS, at most one segment.
     await tester.runAsync(() async {
-      await tester.tap(find.byKey(const ValueKey('tell-manager')));
+      await tester.tap(find.byKey(const ValueKey('secondary-button')));
       await Future<void>.delayed(const Duration(milliseconds: 300));
     });
     await tester.pumpAndSettle();
@@ -77,8 +77,8 @@ void main() {
       await Future<void>.delayed(const Duration(seconds: 1));
     });
     await tester.pumpAndSettle();
-    expect(app.tech.day.isAfter(DateTime.utc(2026, 2, 6)), isTrue);
-    expect(app.tech.startMinutes, inInclusiveRange(7 * 60, 19 * 60));
+    expect(app.form.day.isAfter(DateTime.utc(2026, 2, 6)), isTrue);
+    expect(app.form.startMinutes, inInclusiveRange(7 * 60, 19 * 60));
     expect(tester.widget<Text>(find.byKey(const ValueKey('status-text'))).data, isNot('NO-GO'));
 
     semantics.dispose();

@@ -3,7 +3,6 @@ import 'package:provider/provider.dart';
 
 import '../../core/engine.dart';
 import '../../core/format.dart';
-import '../../data/people.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/basics.dart';
@@ -30,7 +29,6 @@ class _AssignSheetState extends State<_AssignSheet> {
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
     final slot = widget.a.workSlot!;
-    final day = formatWeekday(siteDay(slot.start));
     final me = app.profile?.name;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: AppSizes.page),
@@ -43,15 +41,16 @@ class _AssignSheetState extends State<_AssignSheet> {
             '${widget.a.task.label} · ${formatDay(slot.start)} · ${formatSlot(slot.start, slot.end)}',
             style: AppText.subhead,
           ),
-          const SectionHeader('Technician'),
+          const SizedBox(height: 16),
           InsetCard(children: [
-            for (final name in [for (final t in demoTechnicians) t.name, ?me])
+            for (final name in app.assignablePeople)
               () {
                 final busy = app.busyReason(name, slot);
-                final testing = name == me ? 'This phone, for testing · ' : '';
+                // Only what matters for the choice: busy, or this phone.
+                final detail = [if (name == me) 'This phone, for testing', ?busy].join(' · ');
                 return ListRow(
                   title: name,
-                  detail: testing + (busy ?? 'Free on $day'),
+                  detail: detail.isEmpty ? null : detail,
                   enabled: busy == null,
                   checked: name == _person,
                   onTap: () => setState(() => _person = name),
@@ -65,19 +64,23 @@ class _AssignSheetState extends State<_AssignSheet> {
                 ? null
                 : () async {
                     final person = _person!;
-                    await app.assign(widget.a, person);
+                    final messenger = ScaffoldMessenger.of(context);
+                    final job = await app.assign(widget.a, person);
                     if (!context.mounted) return;
                     Navigator.of(context).pop();
-                    showToast(context, '$person has the job in My jobs.');
+                    messenger
+                      ..hideCurrentSnackBar()
+                      ..showSnackBar(SnackBar(
+                        content: Text('Assigned to $person.'),
+                        duration: const Duration(seconds: 6),
+        persist: false, // never cover the status card for long
+                        action: SnackBarAction(
+                          label: 'Undo',
+                          textColor: Colors.white,
+                          onPressed: () => app.unassign(job.id),
+                        ),
+                      ));
                   },
-          ),
-          const SizedBox(height: 8),
-          Text(
-            _person == null
-                ? 'The technician gets the job on their phone.'
-                : '$_person gets the job on their phone, with the climb-down alarm set at the start.',
-            style: AppText.footnote,
-            textAlign: TextAlign.center,
           ),
           const SizedBox(height: 16),
         ],

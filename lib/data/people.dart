@@ -18,8 +18,8 @@ class Person {
 
 /// Site managers a technician can choose during setup. Made up.
 const List<Person> demoManagers = [
-  Person('Anna Becker', '+49 151 0000 0101', siteId: 'osnabrueck'),
-  Person('Jonas Weber', '+49 151 0000 0102', siteId: 'hardegsen'),
+  Person('Anna Becker', '+49 151 0000 0101', siteId: 'suderdeich'),
+  Person('Jonas Weber', '+49 151 0000 0102', siteId: 'schonwohld'),
   Person('Lea Hoffmann', '+49 151 0000 0103', siteId: 'fake_test_site'),
 ];
 

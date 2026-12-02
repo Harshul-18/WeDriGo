@@ -1,10 +1,12 @@
-# Sites. Replace with the organizers' locations on 3 December. The first row is the default site.
-# first_day and last_day (UTC dates) limit the date pickers to the days the forecast covers.
-# demo_day is the "today" of the demo clock (the forecast is a fixed historical dataset). Leave any of them empty.
-# Hardegsen has no data in the sandbox API yet; use Osnabrück to test before the organizers' data arrives.
+# Official locations from the organizers' challenge details (§2). The first row is the default site.
+# first_day and last_day (UTC dates) limit the date pickers to the days the forecast covers (2025).
+# demo_day is the "today" of the demo clock, the day before the site's first attempt, so "tomorrow" is the attempt day:
+#   Suderdeich: major corrective 2 Jan / 10 Oct, crane operation 22 Feb / 20 Dec. Schonwohld: site access 10 Jan / 8 Oct, blade delamination 16 Mar / 16 Jul.
+#   Natenstedt: blade replacement 1 Apr / 28 Jun. Leiferde: tower/nacelle inspection 9 Jan / 27 Mar.
 # fake_test_site is NOT a real place (0, 0): synthetic weather from assets/fake_forecast.json for UI checks, never sent to the API. See CLAUDE.md §16.
 id,label,lat,lon,first_day,last_day,demo_day
-hardegsen,Hardegsen,51.65,9.83,,,
-osnabrueck,Osnabrück,52.27,8.444,2025-01-01,2025-12-31,2025-01-02
-site_b,Test site B (52.50 N 9.00 E),52.50,9.00,2025-01-01,2025-12-31,
+suderdeich,Suderdeich,54.2,8.9,2025-01-01,2025-12-31,2025-01-01
+schonwohld,Schonwohld,54.3,10.0,2025-01-01,2025-12-31,2025-01-09
+natenstedt,Natenstedt,52.8,8.5,2025-01-01,2025-12-31,2025-03-31
+leiferde,Leiferde,52.2,10.5,2025-01-01,2025-12-31,2025-01-08
 fake_test_site,FAKE test site (synthetic data),0,0,2026-02-01,2026-02-17,2026-02-02

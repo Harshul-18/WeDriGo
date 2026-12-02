@@ -115,18 +115,18 @@ final Map<int, void Function(Step s, double hour)> _scenarios = {
 
 void main() {
   final vars = <String, List<double>>{
-    for (final v in ['ws_10m', 'wg_10m', 't_2m', 'd_2m', 'r_50m', 'tp', 'lpi', 'ia_bld1']) v: [],
+    for (final v in ['ws_100m', 'wg_100m', 't_2m', 'd_2m', 'r_100m', 'tp', 'lpi', 'ia_bld1']) v: [],
   };
   for (var t = start; !t.isAfter(end); t = t.add(const Duration(minutes: stepMinutes))) {
     final local = t.add(cetOffset);
     final hour = local.hour + local.minute / 60;
     final s = calm(hour);
     _scenarios[local.month == 2 ? local.day : -1]?.call(s, hour);
-    vars['ws_10m']!.add(_round(math.max(0.2, s.ws)));
-    vars['wg_10m']!.add(_round(math.max(s.ws, s.wg)));
+    vars['ws_100m']!.add(_round(math.max(0.2, s.ws)));
+    vars['wg_100m']!.add(_round(math.max(s.ws, s.wg)));
     vars['t_2m']!.add(_round(s.t));
     vars['d_2m']!.add(_round(math.min(s.t, s.d)));
-    vars['r_50m']!.add(_round(s.r50.clamp(0, 100)));
+    vars['r_100m']!.add(_round(s.r50.clamp(0, 100)));
     vars['tp']!.add(_round(math.max(0, s.tp), 2));
     vars['lpi']!.add(_round(math.max(0, s.lpi)));
     vars['ia_bld1']!.add(_round(math.max(0, s.ice), 2));
