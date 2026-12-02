@@ -24,6 +24,7 @@ On first launch the app asks for your name, crew, phone numbers and time to get 
   - **Go**: the window starts at the planned start.
   - **Delay**: it starts later within the assessed period; the screen shows when.
   - **No-Go**: no such window; the screen shows which limit broke and the longest safe stretch.
+- **Yellow warning.** When a task threshold is exceeded within four hours before the planned start or four hours after its planned end, the result shows a yellow warning if that forecast point is at least six hours after the check is run (by the demo clock). The app then searches the following seven days for the earliest safe start and offers **Use suggested time**. The 4 h and 6 h values come from a study of weather fronts in Australia: a first estimate. The warning never changes Go / Delay / No-Go.
 - **Times** are shown in Europe/Berlin local time. A demo clock starts at 06:10 on the site's demo day (`demo_day` in `assets/sites.csv`), because the forecast is historical. Switching site moves the clock to that site's demo day.
 - **Time to get down** (10, 20 or 30 min, in the profile) only sets when the climb-down alarm rings. It never changes a decision.
 - **Technician.** Plan a task by form or with **…or describe it** (a rule-based parser, no AI; the mic shows "Voice coming soon"). The result is a full-width coloured banner with the reason and a timeline. **Start task** checks in and opens the active-task screen.

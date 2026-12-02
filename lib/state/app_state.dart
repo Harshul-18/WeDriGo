@@ -53,7 +53,24 @@ class CheckResult {
   /// Set when the check was for a job from the manager.
   final String? assignedJobId;
 
-  const CheckResult(this.assessment, this.snapshot, {this.assignedJobId});
+  /// Yellow warning: the first step near the planned work where a limit is
+  /// exceeded (see [yellowWarningStep]). Null when there is none.
+  final StepCheck? warning;
+
+  /// With a [warning]: the earliest safe slot in the following 7 days.
+  final TimeSlot? suggestedSlot;
+
+  /// With a [warning]: why the 7-day search could not run.
+  final String? suggestionError;
+
+  const CheckResult(
+    this.assessment,
+    this.snapshot, {
+    this.assignedJobId,
+    this.warning,
+    this.suggestedSlot,
+    this.suggestionError,
+  });
 }
 
 /// One day in the manager's week view. [assessment] is null without data.
@@ -275,13 +292,8 @@ class AppState extends ChangeNotifier {
     final need = task.window ?? required ?? const Duration(hours: 8);
     var periodEnd = plannedStart.add(const Duration(hours: 24));
     if (periodEnd.isBefore(plannedStart.add(need))) periodEnd = plannedStart.add(need);
-    final snapshot = await loadForecast(
-      site: site,
-      from: plannedStart,
-      to: periodEnd,
-      variables: rules.variables,
-      cache: cache,
-    );
+    final now = clock.now;
+    final snapshot = await _loadWithWarningMargins(site, plannedStart, periodEnd, need);
     final a = checkTask(
       rows: snapshot.rows,
       task: task,
@@ -290,10 +302,79 @@ class AppState extends ChangeNotifier {
       required: need,
       periodEnd: periodEnd,
     );
+    final warning = yellowWarningStep(
+      rows: snapshot.rows,
+      task: task,
+      plannedStart: a.plannedStart,
+      required: need,
+      now: now,
+    );
+    TimeSlot? suggested;
+    String? suggestionError;
+    if (warning != null) {
+      // Search the following 7 local days for a safe start.
+      final from = siteTimeToUtc(day.add(const Duration(days: 1)), 0);
+      final to = siteTimeToUtc(day.add(const Duration(days: 8)), 0);
+      try {
+        final later = await loadForecast(
+          site: site,
+          from: from,
+          to: to,
+          variables: rules.variables,
+          cache: cache,
+        );
+        suggested = rescheduleSlot(rows: later.rows, task: task, from: from, to: to, required: need, now: now);
+      } on Object catch (e) {
+        suggestionError = e.toString();
+      }
+    }
     lastSnapshot = snapshot;
     await log.add(LogEntry.fromAssessment(a, snapshot, rules.fingerprint));
     notifyListeners();
-    return CheckResult(a, snapshot, assignedJobId: assignedJobId);
+    return CheckResult(
+      a,
+      snapshot,
+      assignedJobId: assignedJobId,
+      warning: warning,
+      suggestedSlot: suggested,
+      suggestionError: suggestionError,
+    );
+  }
+
+  /// The forecast for [plannedStart, periodEnd], widened by the yellow-warning
+  /// margin on both sides. Offline without a saved copy of the wider range,
+  /// a copy of the plain period is used, so the margins never break a check.
+  Future<ForecastSnapshot> _loadWithWarningMargins(
+    Site site,
+    DateTime plannedStart,
+    DateTime periodEnd,
+    Duration need,
+  ) async {
+    final marginEnd = plannedStart.add(need).add(yellowWarningMargin);
+    try {
+      return await loadForecast(
+        site: site,
+        from: plannedStart.subtract(yellowWarningMargin),
+        to: marginEnd.isAfter(periodEnd) ? marginEnd : periodEnd,
+        variables: rules.variables,
+        cache: cache,
+      );
+    } on NoForecastData {
+      rethrow;
+    } on Object {
+      final cached = await cache.findCovering(site.id, plannedStart, periodEnd, rules.variables);
+      if (cached == null) rethrow;
+      return cached;
+    }
+  }
+
+  /// Moves the technician's form to [slot] and checks it again.
+  Future<CheckResult> useSuggestedSlot(TimeSlot slot) {
+    tech
+      ..day = siteDay(slot.start)
+      ..startMinutes = siteMinutes(slot.start);
+    notifyListeners();
+    return checkTechnicianForm();
   }
 
   Future<CheckResult> checkTechnicianForm() => runCheck(

@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../ai/interfaces.dart';
 import '../../core/engine.dart';
+import '../../core/explain.dart' show describeStep;
 import '../../core/format.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
@@ -35,6 +36,7 @@ class ResultScreen extends StatefulWidget {
 class _ResultScreenState extends State<ResultScreen> {
   final _volume = VolumeButtonHold();
   bool _starting = false;
+  bool _rechecking = false;
 
   Assessment get a => widget.result.assessment;
 
@@ -61,6 +63,26 @@ class _ResultScreenState extends State<ResultScreen> {
     if (!mounted) return;
     // The root now shows the active task screen.
     Navigator.of(context, rootNavigator: true).popUntil((r) => r.isFirst);
+  }
+
+  /// Checks again at the suggested time and shows that result instead.
+  Future<void> _useSuggestion() async {
+    final slot = widget.result.suggestedSlot;
+    if (slot == null || _rechecking) return;
+    setState(() => _rechecking = true);
+    final app = context.read<AppState>();
+    final navigator = Navigator.of(context);
+    try {
+      final next = await app.useSuggestedSlot(slot);
+      if (!mounted) return;
+      navigator.pushReplacement(MaterialPageRoute(
+        builder: (_) => ResultScreen(result: next, backLabel: widget.backLabel),
+      ));
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _rechecking = false);
+      showMessage(context, 'Could not check', e.toString());
+    }
   }
 
   @override
@@ -156,6 +178,18 @@ class _ResultScreenState extends State<ResultScreen> {
                     ],
                   ),
                 ),
+                if (widget.result.warning != null) ...[
+                  const SizedBox(height: 12),
+                  _YellowWarningCard(
+                    result: widget.result,
+                    busy: _rechecking,
+                    // Only the technician's own plan can move; a manager's
+                    // job keeps the time it was given.
+                    onUseSuggestion: widget.forManager || widget.result.assignedJobId != null
+                        ? null
+                        : _useSuggestion,
+                  ),
+                ],
                 const SizedBox(height: 16),
                 TimelineBar(
                   rows: widget.result.snapshot.rows,
@@ -205,6 +239,69 @@ class _ResultScreenState extends State<ResultScreen> {
               ),
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The yellow warning: a limit breaks within 4 h of the planned work, at
+/// least 6 h after the check, plus the earliest safe slot in the next 7 days.
+class _YellowWarningCard extends StatelessWidget {
+  final CheckResult result;
+  final bool busy;
+
+  /// Null hides the button.
+  final VoidCallback? onUseSuggestion;
+
+  const _YellowWarningCard({required this.result, required this.busy, required this.onUseSuggestion});
+
+  @override
+  Widget build(BuildContext context) {
+    final step = result.warning!;
+    final slot = result.suggestedSlot;
+    final String next;
+    if (slot != null) {
+      next = 'Earliest safe start in the next 7 days: ${formatDayTime(slot.start)}.';
+    } else if (result.suggestionError != null) {
+      next = 'Could not check the next 7 days: ${result.suggestionError}';
+    } else {
+      next = 'No safe window in the next 7 days of available data.';
+    }
+    return Container(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 18),
+      decoration: BoxDecoration(
+        color: AppColors.warning.withValues(alpha: 0.18),
+        border: Border.all(color: AppColors.warning, width: 1.5),
+        borderRadius: BorderRadius.circular(AppSizes.cardRadius),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            const StatusDot(AppColors.warning),
+            const SizedBox(width: 10),
+            Text('Yellow warning', style: AppText.headline.copyWith(color: AppColors.warningText)),
+          ]),
+          const SizedBox(height: 6),
+          Text(
+            'At ${formatDayTime(step.time)}, ${describeStep(step)}. '
+            'That is within ${yellowWarningMargin.inHours} h of the planned work, '
+            'and the forecast may still change.',
+            style: AppText.body,
+          ),
+          const SizedBox(height: 8),
+          Text(next, style: AppText.subhead),
+          if (slot != null && onUseSuggestion != null) ...[
+            const SizedBox(height: 12),
+            PillButton(
+              'Use suggested time',
+              style: PillStyle.tinted,
+              color: AppColors.warningText,
+              busy: busy,
+              onPressed: onUseSuggestion,
+            ),
+          ],
         ],
       ),
     );

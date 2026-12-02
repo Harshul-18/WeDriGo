@@ -26,6 +26,10 @@ class AppColors {
   static const noGo = Color(0xFFFF3B30);
   static const grey = Color(0xFF8E8E93);
 
+  /// Yellow warning: a limit breaks near the planned work.
+  static const warning = Color(0xFFFFCC00);
+  static const warningText = Color(0xFF7A5C00);
+
   /// Lock-screen background for the simulated SMS.
   static const lockScreen = Color(0xFF1B2340);
 }
