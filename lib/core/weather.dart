@@ -1,14 +1,31 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'rules.dart';
 
+const String _weatherHost =
+    'https://fnsbxsrvsdsdojwe01-g3d8a4ajdmg4dtaw.westeurope-01.azurewebsites.net';
+const String _weatherPath = '/api/timeseries/simulation/json';
+
 /// The organisers' forecast API, used when the server gives no other one.
-const String defaultWeatherEndpoint =
-    'https://fnsbxsrvsdsdojwe01-g3d8a4ajdmg4dtaw.westeurope-01.azurewebsites.net/api/timeseries/simulation/json';
+const String defaultWeatherEndpoint = '$_weatherHost$_weatherPath';
+
+/// Where [fetchForecast] posts.
+///
+/// The organisers' API sends no CORS headers, so a browser cannot call it
+/// directly. On web, the default endpoint is the page's own `/api/` path,
+/// which the dev server forwards to [_weatherHost] (see web_dev_config.yaml).
+/// Phone and desktop builds, and any server-configured endpoint, are used as given.
+Uri weatherUri() {
+  if (kIsWeb && weatherEndpoint == defaultWeatherEndpoint) {
+    return Uri.base.resolve(_weatherPath);
+  }
+  return Uri.parse(weatherEndpoint);
+}
 
 /// The forecast API in use. Set once at start-up from the server settings.
 String weatherEndpoint = defaultWeatherEndpoint;
@@ -249,7 +266,7 @@ Future<ForecastSnapshot> fetchForecast({
   try {
     final response = await httpClient
         .post(
-          Uri.parse(weatherEndpoint),
+          weatherUri(),
           headers: {'Content-Type': 'application/json'},
           body: jsonEncode({
             'from': requestFrom.toUtc().millisecondsSinceEpoch,

@@ -1,0 +1,9 @@
+# Read by `flutter run -d web-server` / `-d chrome`.
+# The weather API sends no CORS headers, so the browser calls /api/ on this
+# dev server and it forwards the request to the API (see lib/weather.dart).
+server:
+  host: localhost
+  port: 8080
+  proxy:
+    - prefix: "/api/"
+      target: "https://fnsbxsrvsdsdojwe01-g3d8a4ajdmg4dtaw.westeurope-01.azurewebsites.net/"
