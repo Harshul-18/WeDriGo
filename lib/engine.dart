@@ -46,6 +46,9 @@ class SafetyResult {
   final String siteLabel;
   final String taskLabel;
   final DateTime checkedAt;
+  final String? yellowWarning;
+  final DateTime? suggestedRescheduleStart;
+  final String? rescheduleSearchError;
 
   const SafetyResult({
     required this.decision,
@@ -55,6 +58,9 @@ class SafetyResult {
     required this.siteLabel,
     required this.taskLabel,
     required this.checkedAt,
+    this.yellowWarning,
+    this.suggestedRescheduleStart,
+    this.rescheduleSearchError,
   });
 
   Map<String, dynamic> toJson() => {
@@ -66,11 +72,16 @@ class SafetyResult {
         'siteLabel': siteLabel,
         'taskLabel': taskLabel,
         'checkedAt': checkedAt.toIso8601String(),
+        'yellowWarning': yellowWarning,
+        'suggestedRescheduleStart':
+            suggestedRescheduleStart?.toIso8601String(),
+        'rescheduleSearchError': rescheduleSearchError,
       };
 
   factory SafetyResult.fromJson(Map<String, dynamic> json) {
     final startStr = json['bestWindowStart'] as String?;
     final endStr = json['bestWindowEnd'] as String?;
+    final suggestedStartStr = json['suggestedRescheduleStart'] as String?;
     return SafetyResult(
       decision: Decision.fromLabel(json['decision'] as String? ?? 'No-Go'),
       bestWindow: (startStr != null && endStr != null)
@@ -84,8 +95,30 @@ class SafetyResult {
       siteLabel: json['siteLabel'] as String? ?? '',
       taskLabel: json['taskLabel'] as String? ?? '',
       checkedAt: DateTime.parse(json['checkedAt'] as String).toUtc(),
+      yellowWarning: json['yellowWarning'] as String?,
+      suggestedRescheduleStart: suggestedStartStr == null
+          ? null
+          : DateTime.parse(suggestedStartStr).toUtc(),
+      rescheduleSearchError: json['rescheduleSearchError'] as String?,
     );
   }
+
+  SafetyResult withRescheduleOutcome({
+    DateTime? suggestedStart,
+    String? searchError,
+  }) =>
+      SafetyResult(
+        decision: decision,
+        bestWindow: bestWindow,
+        reason: reason,
+        plannedStart: plannedStart,
+        siteLabel: siteLabel,
+        taskLabel: taskLabel,
+        checkedAt: checkedAt,
+        yellowWarning: yellowWarning,
+        suggestedRescheduleStart: suggestedStart,
+        rescheduleSearchError: searchError,
+      );
 }
 
 /// Evaluates a single 10-minute [WeatherRow] against [task].
@@ -151,14 +184,38 @@ List<SafeWindow> findSafeWindows(List<RowCheck> checks, int requiredHours) {
   return windows;
 }
 
+/// Returns the earliest safe task start at or after [notBeforeUtc].
+DateTime? findRescheduleStart({
+  required List<WeatherRow> rows,
+  required TaskRule task,
+  required DateTime notBeforeUtc,
+}) {
+  final windows = findSafeWindows(
+    [for (final row in rows) checkRow(row, task)],
+    task.requiredHours,
+  );
+  final earliestStart = _ceilToForecastStep(notBeforeUtc.toUtc());
+
+  for (final window in windows) {
+    final candidate = window.start.isAfter(earliestStart)
+        ? window.start
+        : earliestStart;
+    if (!candidate.add(Duration(hours: task.requiredHours)).isAfter(window.end)) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
 /// Evaluates [rows] for [task] starting at [plannedStartUtc].
 SafetyResult evaluateSafety({
   required List<WeatherRow> rows,
   required TaskRule task,
   required Site site,
   required DateTime plannedStartUtc,
+  DateTime? nowUtc,
 }) {
-  final now = DateTime.now().toUtc();
+  final now = nowUtc?.toUtc() ?? DateTime.now().toUtc();
   if (rows.isEmpty) {
     return SafetyResult(
       decision: Decision.noGo,
@@ -172,6 +229,29 @@ SafetyResult evaluateSafety({
   }
 
   final checks = [for (final r in rows) checkRow(r, task)];
+  final warningWindowStart = plannedStartUtc.subtract(const Duration(hours: 4));
+  final warningWindowEnd = plannedStartUtc
+      .add(Duration(hours: task.requiredHours + 4));
+  final minimumLeadTime = now.add(const Duration(hours: 6));
+  String? yellowWarning;
+  for (final row in rows) {
+    if (row.time.isBefore(minimumLeadTime) ||
+        row.time.isBefore(warningWindowStart) ||
+        row.time.isAfter(warningWindowEnd)) {
+      continue;
+    }
+    for (final limit in task.limits) {
+      final value = row.values[limit.variable];
+      if (value != null && !limit.isSatisfied(value)) {
+        yellowWarning =
+            'Threshold exceeded at ${_formatUtc(row.time)}: '
+            '${limit.describeFailure(value)}. '
+            'Forecast lead time is at least 6 hours.';
+        break;
+      }
+    }
+    if (yellowWarning != null) break;
+  }
   final windows = findSafeWindows(checks, task.requiredHours);
   final plannedEnd = plannedStartUtc.add(Duration(hours: task.requiredHours));
 
@@ -187,6 +267,7 @@ SafetyResult evaluateSafety({
         siteLabel: site.label,
         taskLabel: task.label,
         checkedAt: now,
+        yellowWarning: yellowWarning,
       );
     }
   }
@@ -219,6 +300,7 @@ SafetyResult evaluateSafety({
       siteLabel: site.label,
       taskLabel: task.label,
       checkedAt: now,
+      yellowWarning: yellowWarning,
     );
   }
 
@@ -231,7 +313,26 @@ SafetyResult evaluateSafety({
     siteLabel: site.label,
     taskLabel: task.label,
     checkedAt: now,
+    yellowWarning: yellowWarning,
   );
+}
+
+DateTime _ceilToForecastStep(DateTime time) {
+  final stepMilliseconds = const Duration(minutes: 10).inMilliseconds;
+  final timestamp = time.millisecondsSinceEpoch;
+  final rounded =
+      ((timestamp + stepMilliseconds - 1) ~/ stepMilliseconds) *
+          stepMilliseconds;
+  return DateTime.fromMillisecondsSinceEpoch(rounded, isUtc: true);
+}
+
+String _formatUtc(DateTime time) {
+  final utc = time.toUtc();
+  final date =
+      '${utc.year}-${utc.month.toString().padLeft(2, '0')}-${utc.day.toString().padLeft(2, '0')}';
+  final clock =
+      '${utc.hour.toString().padLeft(2, '0')}:${utc.minute.toString().padLeft(2, '0')}';
+  return '$date $clock UTC';
 }
 
 String _hhmm(DateTime t) {

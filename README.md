@@ -18,6 +18,8 @@ flutter devices
 
 The app opens on the Osnabrück site, the date `2025-01-01`, and blade delamination repair (3 hours). The shared forecast sandbox has data for 2025 dates. Pick a 2025 day, then tap **Check**.
 
+When a task threshold is exceeded within four hours before the planned start or four hours after its planned end, the app shows a yellow warning if that forecast point is at least six hours after the check is run. It then searches weather data for the following seven days for the earliest safe alternate start time. The current sandbox contains historical 2025 data, so it cannot produce forecast points six hours ahead of the actual current date; the warning and reschedule flow requires future forecast data to be returned by the API.
+
 ## Any browser
 
 This serves the app on your machine and prints a local URL. Open that URL in Chrome, Edge, Firefox, Safari, or Brave.

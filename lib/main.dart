@@ -119,18 +119,40 @@ class _SafetyCheckScreenState extends State<SafetyCheckScreen> {
     );
 
     try {
+      final checkedAt = DateTime.now().toUtc();
       final rows = await fetchWeather(
         lat: site.lat,
         lon: site.lon,
         from: dayStart,
         to: dayStart.add(const Duration(hours: 24)),
       );
-      final result = evaluateSafety(
+      var result = evaluateSafety(
         rows: rows,
         task: task,
         site: site,
         plannedStartUtc: plannedStart,
+        nowUtc: checkedAt,
       );
+      if (result.yellowWarning != null) {
+        try {
+          final alternateDaysStart = dayStart.add(const Duration(days: 1));
+          final alternateRows = await fetchWeather(
+            lat: site.lat,
+            lon: site.lon,
+            from: alternateDaysStart,
+            to: alternateDaysStart.add(const Duration(days: 7)),
+          );
+          result = result.withRescheduleOutcome(
+            suggestedStart: findRescheduleStart(
+              rows: alternateRows,
+              task: task,
+              notBeforeUtc: checkedAt.add(const Duration(hours: 6)),
+            ),
+          );
+        } catch (e) {
+          result = result.withRescheduleOutcome(searchError: e.toString());
+        }
+      }
       await _saveCached(result);
       if (mounted) {
         setState(() {
@@ -238,7 +260,26 @@ class _SafetyCheckScreenState extends State<SafetyCheckScreen> {
             ],
             if (_result != null) ...[
               const SizedBox(height: 20),
-              _ResultCard(result: _result!, fromCache: _fromCache),
+              _ResultCard(
+                result: _result!,
+                fromCache: _fromCache,
+                onUseSuggestion: _result!.suggestedRescheduleStart == null
+                    ? null
+                    : () {
+                        final suggestion = _result!.suggestedRescheduleStart!;
+                        setState(() {
+                          _selectedDate = DateTime.utc(
+                            suggestion.year,
+                            suggestion.month,
+                            suggestion.day,
+                          );
+                          _selectedTime = TimeOfDay(
+                            hour: suggestion.hour,
+                            minute: suggestion.minute,
+                          );
+                        });
+                      },
+              ),
             ],
           ],
         ),
@@ -250,8 +291,13 @@ class _SafetyCheckScreenState extends State<SafetyCheckScreen> {
 class _ResultCard extends StatelessWidget {
   final SafetyResult result;
   final bool fromCache;
+  final VoidCallback? onUseSuggestion;
 
-  const _ResultCard({required this.result, required this.fromCache});
+  const _ResultCard({
+    required this.result,
+    required this.fromCache,
+    required this.onUseSuggestion,
+  });
 
   Color _badgeColor(Decision d) => switch (d) {
         Decision.go => Colors.green.shade700,
@@ -292,6 +338,52 @@ class _ResultCard extends StatelessWidget {
             ),
             const SizedBox(height: 6),
             Text(result.reason),
+            if (result.yellowWarning != null) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.amber.shade100,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'YELLOW WARNING',
+                      style: TextStyle(
+                        color: Colors.amber.shade900,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(result.yellowWarning!),
+                    if (result.suggestedRescheduleStart != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        'Suggested alternative: '
+                        '${_formatUtcDateTime(result.suggestedRescheduleStart!)}',
+                      ),
+                      TextButton(
+                        onPressed: onUseSuggestion,
+                        child: const Text('Use suggested time'),
+                      ),
+                    ] else if (result.rescheduleSearchError != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        'Could not check alternate days: '
+                        '${result.rescheduleSearchError}',
+                      ),
+                    ] else ...[
+                      const SizedBox(height: 8),
+                      const Text(
+                        'No safe alternative found in the next 7 days of available data.',
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
             if (fromCache) ...[
               const SizedBox(height: 8),
               Text(
@@ -303,5 +395,14 @@ class _ResultCard extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  String _formatUtcDateTime(DateTime time) {
+    final utc = time.toUtc();
+    final date =
+        '${utc.year}-${utc.month.toString().padLeft(2, '0')}-${utc.day.toString().padLeft(2, '0')}';
+    final clock =
+        '${utc.hour.toString().padLeft(2, '0')}:${utc.minute.toString().padLeft(2, '0')}';
+    return '$date $clock UTC';
   }
 }
