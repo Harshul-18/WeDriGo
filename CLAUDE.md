@@ -79,16 +79,45 @@ The user should understand within seconds:
 
 ## 3. Roles and the six tasks
 
-| Role | Focus | Main question | Planning horizon |
-|---|---|---|---|
-| **Site Manager** | Planning, scheduling, resource optimization, H&S compliance | "Which days next week are suitable for field work?" | up to **7 days** |
-| **Site Technician** | Personal safety and task feasibility | "Will it be safe to work tomorrow?" | **24 hours** |
+The challenge has exactly **two roles**, the **Site Manager** and the **Site Technician**.
+They look at the same forecast but ask different questions:
 
-The Site Manager wants early weather-risk alerts for the coming week, suitable days and windows,
-and less technician idle time. The Site Technician wants clear, simple alerts for the next
-working day, a direct "is it safe?" answer, and the main hazards with a recommended action.
+- The **manager** plans ahead and decides for the whole site.
+- The **technician** does the work on the turbine and needs a quick, personal answer:
+  "is it safe for me, today or tomorrow?"
 
-| # | Task | Role | Priority | Required continuous window | Key risks | What makes it distinct |
+### Who they are
+
+- **Site Manager**: runs a wind farm. Plans and schedules the work, uses people and equipment
+  well, and is responsible for health and safety (H&S) compliance. Decides **whether the site
+  opens** and **when** the big jobs happen. Does not do the work at height.
+- **Site Technician**: does the field tasks. Climbs the tower, works in the nacelle or on
+  ropes at the blade, repairs and inspects. **Personally exposed** to wind, lightning, rain,
+  ice and heat or cold.
+
+The roles' focus, questions and horizons come from the brief (§2) and the workshop slides.
+Where this file adds "in practice", that is general domain knowledge, not from the organizers.
+
+### Side by side
+
+| | **Site Manager** | **Site Technician** |
+|---|---|---|
+| Focus (brief) | Planning, scheduling, resource optimization, H&S compliance | Personal safety and task feasibility |
+| Main question (brief) | "Which days next week are suitable for field work?" | "Will it be safe to work tomorrow?" |
+| Planning horizon | up to **7 days** | **24 hours** |
+| Scope | the whole site: all jobs, all people | their own task, right now or tomorrow |
+| Decides | whether the site opens; **when** jobs happen and **who** does them | whether **they** can safely do **their** task |
+| Needs from the app (brief) | early weather-risk alerts for the coming week; suitable days and work windows; less technician idle time and avoidable downtime | clear, simple alerts for the next working day; a direct "is site work safe?"; the main hazards and the recommended action |
+| Best output | an overview: compare days, see the best day and window per task | one big Go / Delay / No-Go, a time window, what to do, all understandable in seconds |
+| Typical use (in practice) | the day or week before, planning and booking cranes and crews | on site, before and during the task, often with poor or no signal |
+| Their tasks (brief §) | 3.1 site access, 3.2 major corrective maintenance, 3.3 crane operation | 3.4 blade replacement, 3.5 blade delamination repair, 3.6 tower/nacelle inspection |
+
+### The six tasks
+
+The organizers assign each task to a role. Keep their split even where it looks odd: blade
+replacement uses a crane but belongs to the **Technician**.
+
+| Brief § | Task | Role | Priority | Required continuous window | Key risks | What makes it distinct |
 |---|---|---|---|---|---|---|
 | 3.1 | Site access and work authorization | Manager | Critical | the **whole working period** | lightning, strong wind, heavy precipitation, snow/ice, extreme temperatures, poor visibility | daily go/no-go for entering the farm; broadest envelope |
 | 3.2 | Major corrective maintenance | Manager | High | **≥ 5 h** | crane instability, wind/gusts, lightning, heat/cold stress, precipitation, slippery surfaces, icing | heavy components, cranes, several technicians, long exposure |
@@ -97,8 +126,60 @@ working day, a direct "is it safe?" answer, and the main hazards with a recommen
 | 3.5 | Blade delamination repair | Technician | High | **≥ 3 h** | gusts at height, lightning, precipitation, moisture, icing, temperature-dependent curing | combines wind, moisture and temperature |
 | 3.6 | Tower / nacelle inspection or troubleshooting | Technician | Medium | **≥ 2 h** | lightning, strong wind during access, ice fall, precipitation, heat/cold exposure | shortest, least restrictive |
 
-**Scope:** a team may **focus on one role and one scenario**, or optionally support all of them.
-All teams get the same six task definitions, locations and time periods on the day.
+### Same weather, different message
+
+The challenge lists **role-aware alerts** as an optional idea (§7): the same forecast gives each
+role a different alert. Example: strong gusts are forecast for Thursday afternoon.
+
+- **Manager:** "Thursday's crane lift won't get a 4-hour window. Move it to Friday."
+  This is the scheduling consequence.
+- **Technician:** "Blade repair is possible Thursday 08:00–12:00. Be down before the gusts at
+  14:00." This is what to do on site.
+
+### Who makes the final call
+
+- The app **only recommends**. The organizers say final operational authorization stays with
+  a **human** (§4).
+- The documents **do not say which role** that human is. In practice it is usually the site
+  manager or supervisor, and a technician can always refuse unsafe work.
+- WeDriGo's SMS alerts reflect this:
+  - the technician's alert ends with "Supervisor confirms."
+  - the manager's alert ends with "Confirm with the technician."
+
+### Scope
+
+A team may **focus on one role and one scenario**, or optionally support all of them. All teams
+get the same six task definitions, locations and time periods on the day.
+
+### How WeDriGo implements the two roles
+
+State as of commit `c23e68c` (2 December 2026). For setup and demo people, see §17.
+
+- **One role per phone.** The role is chosen once in setup; only Settings → Debug switches it.
+- **Which tasks belong to which role** comes from the `role` column of `assets/thresholds.csv`.
+  - A **manager** can check **every** task, under "Site tasks" and "Technician tasks".
+  - A **technician** sees only technician tasks, or all tasks if the CSV has none for technicians.
+
+| | **Site Manager** | **Site Technician** |
+|---|---|---|
+| Setup text | "I plan the week and assign jobs to technicians." | "I work on the turbines and check if a task is safe." |
+| Setup step 2 | picks **their site** | picks **their site manager** ("They get your alerts and assign your jobs.") |
+| Plan tab form | site, **From** day, **Look ahead** 1 / 3 / 7 days, working hours (local time), task | site, day, **Start** time, task |
+| Main button | **Find best days**: a week view with one verdict per day. Site access has to hold for the whole working hours, so each day is Go or No-Go only. | **Check**: one result screen |
+| On the result | **Assign to a technician** | **Start task at HH:MM**, or "Ask manager to check the week" when no start is possible |
+| Second tab | **Technicians**: On site now / Planned / Checked out, with a badge for anyone needing attention | **My jobs**: New from your manager / Upcoming / Done |
+| During the work | sees each technician's status: OK, climbing down, no reply, overdue, done | Active task screen: "be down by" time, climb-down alarm, "OK, climbing down", "I'm down safely", SMS fallback when there is no data signal |
+| SMS alert wording (`alertText`) | the scheduling consequence: "slot … holds", "Reschedule to …", "Reassign the job." | what to do on site: "work 08:00–12:00, climb down by …", "do not start …" |
+
+Code pointers:
+
+- `Role` enum: `lib/core/rules.dart`
+- Tabs per role: `lib/ui/screens/root_screen.dart`
+- Both forms: `lib/ui/screens/plan_screen.dart` (`_ManagerForm`, `_TechnicianForm`)
+- Task lists: `AppState.siteTasks` and `AppState.technicianTasks` in `lib/state/app_state.dart`
+- Alert wording: `alertText` in `lib/core/explain.dart`
+- Manager-only screens: `week_screen.dart`, `technicians_screen.dart`, `assign_sheet.dart`
+- Technician-only screens: `my_jobs_screen.dart`, `active_task_screen.dart`
 
 ---
 
@@ -388,62 +469,37 @@ sharing our work.
 
 ## 11. Our app: WeDriGo ("Weather Driven Go")
 
-A Flutter app that turns a wind-farm forecast into **Go / Delay / No-Go** for a planned
-maintenance task.
+A Flutter app (Flutter stable, Dart `^3.14`, state management with `provider`). It turns the
+organizers' forecast into **Go / Delay / No-Go** for a task, serves both roles (§3), and keeps
+working offline. This section describes commit `c23e68c`.
 
-### Stack
-
-- Flutter stable (3.50.1 on this machine), Dart SDK `^3.14.0`.
-- Packages:
-  - `http`: API calls
-  - `shared_preferences`: offline cache
-  - `cupertino_icons`
-  - `material_ui`: declared in `pubspec.yaml` but not imported anywhere
-- Lints: `flutter_lints`.
-- Platforms: web, Android, iOS, Linux, macOS, Windows.
-
-### Files
-
-| File | Role |
+| Path | Contents |
 |---|---|
-| `lib/main.dart` | UI (`SafetyCheckScreen`): pickers for site, task, date and start time (UTC), a **Check** button, a result card with a coloured Go/Delay/No-Go badge, the safe window and the reason. Caches the last result. |
-| `lib/weather.dart` | API client. `fetchWeather()` posts the request (15 s timeout); `parseWeatherResponse()` flattens it into time-sorted `WeatherRow`s (time → {variable: value}). On web it calls the page's own origin `/api/...` (dev-server proxy); elsewhere it calls the API host directly. Has a debug `main()` (note: it uses lon **7.444**, not the site's 8.444). |
-| `lib/rules.dart` | Data model: `LimitRule` (variable, max/min, threshold, unit), `TaskRule` (id, label, required hours, limits, `isAssumption`), `Site`. Holds the hard-coded `sites` and `taskRules` maps. |
-| `lib/engine.dart` | Deterministic safety engine: `checkRow()` → `findSafeWindows()` → `evaluateSafety()` → `SafetyResult` (decision, best window, reason, JSON round-trip for the cache). |
-| `lib/groq_explanation.dart` | `explainWithGroq(reason)`: sends the engine's reason sentence to Groq (`llama-3.3-70b-versatile`). The system prompt tells the model to rewrite it in one short sentence for a technician **without changing the decision, times or hazards**. The key comes from `--dart-define=GROQ_API_KEY=...`. **Not yet called from the UI.** |
-| `test/widget_test.dart` | Engine tests (Go, Delay and No-Go cases with synthetic rows) and a smoke test that the screen renders. |
-| `web_dev_config.yaml` | Dev server on `localhost:8080`; proxies `/api/` to the weather API host to get around missing CORS. |
+| `lib/core/` | Logic, no UI. `weather.dart`: API client, offline copies, computed `tp_1h`, `rh_2m`, `heat_index`. `rules.dart`: roles, sites, task limits from the CSVs. `engine.dart`: windows and verdicts. `explain.dart`: rule-based texts and SMS. `format.dart`: site-local times. |
+| `lib/ai/` | Groq features: explanations in several languages, questions, filling the form from a sentence. **Not used by the screens yet** (see §13). |
+| `lib/data/` | Kept on the phone: profile, jobs, check-ins, alerts and simulated SMS (`control_room.dart`), climb-down alarm, decision log, demo clock, demo people, server settings. |
+| `lib/state/app_state.dart` | App state: the forms and running checks. |
+| `lib/ui/` | Screens and widgets. |
+| `assets/` | `thresholds.csv` (limits per task; placeholders except blade delamination), `task_settings.csv` (§17), `sites.csv`, `demo_forecast.json` (bundled offline copy), `fake_forecast.json` (§16). |
+| `deploy/` | Optional Cloudflare Worker (§17). |
+| `test/` | Unit and widget tests. `live_api_test.dart` runs only with `--dart-define=LIVE_API=true`; `groq_live_test.dart` needs a Groq key. |
 
-### Current configuration
+**Verdict** (`lib/core/engine.dart`):
 
-- **Site:** Osnabrück only (52.27, 8.444).
-- **Tasks:**
-  - `blade_delamination_repair`: 3 h, uses the **workshop example thresholds** (§4) mapped to
-    `ws_100m`, `wg_100m`, `lpi`, `tp`, `t_2m`, `r_50m`.
-  - `crane_operation`: 4 h, **placeholder limits**, labelled `[assumption]` in the UI.
-  - `tower_inspection`: 2 h, **placeholder limits**, labelled `[assumption]` in the UI.
-- **Defaults:** date 2025-01-01, start time 08:00 UTC. The date picker only allows 2025.
+- **Organizers' rule:**
+  - **Go**: all limits hold for the required time from the planned start.
+  - **Delay**: a window like that starts later in the period.
+  - **No-Go**: otherwise.
+- **WeDriGo can only make it stricter.** Extra checks: gusts at crane hook height, a cap on
+  rope-suspension time, the time needed to get down, and tighter wind limits further ahead in
+  the manager's week (×0.9 on days 2–3, ×0.8 on days 4–7). The organizers' verdict is kept
+  alongside.
+- **For information only, never changes the verdict:**
+  - **amber** when a value is within 10 % of a limit,
+  - a **yellow warning** when a limit breaks within 4 h before or after the slot.
 
-### How the engine decides
-
-1. Fetch the selected **UTC calendar day**, 00:00 → 24:00.
-2. Mark each 10-minute row as OK or not. A row fails on the **first** limit it breaks, or if a
-   variable is missing.
-3. Join consecutive OK rows into windows (each row counts as 10 minutes). Keep windows
-   ≥ the task's required hours.
-4. Decide:
-   - **Go**: the planned interval [start, start + required hours] fits inside a window.
-   - **Delay**: no fit, but some window exists. It shows the first window starting at or after
-     the planned start; if there is none, the **first window of the day**.
-   - **No-Go**: no window, or no data at all.
-
-### Offline behaviour
-
-- After each successful check, the `SafetyResult` is saved in `shared_preferences`
-  (`last_safety_result`).
-- If the API call fails, the cached result is shown with "Offline or API error — showing
-  cached result."
-- On app start, the last cached result is shown, marked as cached.
+**Forecast source:** the live API, then a saved copy when offline, then the bundled demo copy.
+Each result shows which one it used and how old it is. Times are shown in the site's local time.
 
 ---
 
@@ -487,59 +543,36 @@ flutter run -d web-server --dart-define=GROQ_API_KEY=<key>
 
 ---
 
-## 13. Gaps between the app and the challenge (candidate to-dos)
+## 13. Open gaps (candidate to-dos)
 
-Ordered roughly by how much they matter for the **minimum requirements** and the demo.
+As of commit `c23e68c`. Most gaps from the first version of this file are fixed.
 
-1. **The AI explanation is not wired in.** `explainWithGroq()` exists but the UI never calls it.
-   Requirement 5.2 ("explain in plain language") and the AI criterion and prize depend on it.
-   Keep the engine's own reason as a fallback when there is no key or no network.
-2. **Delay can point to an *earlier* window.** In `lib/engine.dart` (`evaluateSafety`, Delay
-   branch), if no window starts at or after the planned start, it falls back to `windows.first`.
-   - Example: the only safe window is 02:00–06:00 and the planned start is 12:00 → reported as
-     "Delay" with a window that is already over.
-   - The same happens when the only window starts before the planned time and is too short
-     from there on (window 02:00–14:00, planned 12:00 for 3 h).
-   - The organizers' DELAY means "a suitable window **later** in the evaluated period", so this
-     case should be No-Go, or the window should be clipped to start no earlier than the planned
-     start.
-3. **Thresholds are hard-coded, and only 3 of the 6 tasks exist** (two with made-up limits).
-   - The real thresholds arrive as a **CSV** on the day. Loading or pasting them should take minutes.
-   - Missing tasks: site access (window = whole working period), major corrective maintenance
-     (5 h), blade replacement (5 h).
-4. **Missing variables:** ice on blades and the heat stress index are not requested or checked.
-   Their identifiers must be confirmed (§5).
-5. **Precipitation units:** `tp` is compared directly with the "1 mm/hour" limit, but rows are
-   10-minute steps. Confirm what `tp` means; it may need summing per hour, or a limit of 1/6 mm.
-6. **"No data" becomes No-Go.** An uncovered site (like Hardegsen today) or an empty response
-   currently shows **No-Go**. It should show a separate "unable to assess" state, so the app
-   never presents a data problem as a safety verdict.
-7. **Evaluation period = one UTC calendar day.** Windows that cross midnight are cut. There is
-   no multi-day view, although the Site Manager needs up to 7 days and the slide example uses
-   "next 24 hours". Periods are announced on the day.
-8. **No role selection.** Technician and manager get the same view; role-aware output is an
-   optional idea.
-9. **Times are shown in UTC.** German sites run on CET (UTC+1). Show local time, or label UTC clearly.
-10. **The cache shows no age.** `checkedAt` is stored but never displayed. The Q&A expects
-    cached data with **clear freshness warnings**.
-11. **No alerting demo.** Nothing shows a notification, simulated SMS or broadcast (minimum
-    requirement 5.4).
-12. **Only the first failing rule is reported.** The user doesn't see all active hazards.
-13. Small items:
-    - The README's outdated CORS paragraph.
-    - `weather.dart`'s debug `main()` uses lon 7.444.
-    - The date picker is fixed to 2025.
-    - `material_ui` is unused.
+1. **The screens don't use the AI yet.** The Groq code in `lib/ai/` is ready, but the "Why"
+   text and the describe sheet use the rule-based versions in `lib/ai/interfaces.dart`. The
+   rule-based text already explains in plain language, but the AI criterion and prize need
+   the AI version visible in the demo.
+2. **Limits and sites are placeholders.** Only blade delamination uses the workshop example.
+   Replace `assets/thresholds.csv` and `assets/sites.csv` on the day (§14).
+3. **Variable names are our guesses:** `ws_10m`, `wg_10m`, `lpi`, `ia_bld1` and `tp`.
+   `heat_index` and `rh_2m` are computed on the phone. Confirm all of them on the day (§5).
+4. **Phones don't share data.** A manager's assignment only reaches a technician on the same
+   phone (§17).
+5. Small items:
+   - The README's CORS paragraph is outdated.
+   - `material_ui` is in `pubspec.yaml` but unused.
 
 ---
 
 ## 14. Hackathon-day checklist
 
-1. Get the **variable identifiers, meanings and units**. Update `_weatherVariables` in
-   `lib/weather.dart` and the variables in `lib/rules.dart`.
-2. Get the **threshold CSV** and load it into `taskRules`. Drop the `[assumption]` placeholders.
-3. Get the **locations and evaluation periods**. Add them to `sites` and confirm the API returns
-   data for each one (`nearestCoordinate` not null).
+1. Get the **variable identifiers, meanings and units**.
+   - Use their names in `assets/thresholds.csv`.
+   - If the organizers provide heat index or hourly precipitation themselves, use those
+     instead of the phone-computed ones in `lib/core/weather.dart`.
+2. Get the **threshold CSV** and put it into `assets/thresholds.csv`, replacing our
+   placeholders. The parser is in `lib/core/rules.dart`.
+3. Get the **locations and evaluation periods**. Add them to `assets/sites.csv` (keep the fake
+   row, §16) and confirm the API returns data for each one (`nearestCoordinate` not null).
 4. Agree on our **focus**: one role and scenario done well beats all six done badly.
 5. Make sure the minimum requirements **run live**: API → risk → recommendation →
    plain-language explanation → simulated alert. Keep a **cached or labelled-synthetic
@@ -555,7 +588,7 @@ Ordered roughly by how much they matter for the **minimum requirements** and the
 
 ## 15. Conventions for working in this repo
 
-- **The safety decision is deterministic** and lives in `lib/engine.dart`. An LLM may explain,
+- **The safety decision is deterministic** and lives in `lib/core/engine.dart`. An LLM may explain,
   summarise or answer what-if questions about it, but must **never change the decision, the
   times or the hazards**. This matches the Groq system prompt and the organizers' "human keeps
   final authorization" framing.
