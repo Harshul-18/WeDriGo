@@ -106,7 +106,7 @@ class _ActiveTaskScreenState extends State<ActiveTaskScreen> {
           StatusCard(
             dot: AppColors.delay,
             title: trf('1 alert came by SMS at {0}', [formatClock(c.smsSentAt!)]),
-            detail: '${c.smsText} ${c.smsRepliedAt != null ? 'You replied OK.' : 'Not answered yet.'}',
+            detail: '${c.smsText} ${c.smsRepliedAt != null ? tr('You replied OK.') : tr('Not answered yet.')}',
           ),
       ],
       _Countdown(checkIn: c, now: now, urgent: urgent),

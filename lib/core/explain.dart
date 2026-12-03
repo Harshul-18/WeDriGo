@@ -5,7 +5,7 @@ import 'rules.dart';
 import '../l10n/tr.dart';
 
 String describeBreach(LimitBreach breach) {
-  final name = breach.rule.label.toLowerCase();
+  final name = inSentence(breach.rule.label);
   final value = breach.value;
   if (value == null) return trf('{0} has no forecast value', [name]);
   return trf('{0} is {1}{2} (limit {3})', [name, formatNumber(value), breach.rule.unitShown, breach.rule.limitShown]);
@@ -89,7 +89,7 @@ String templateExplanation(Assessment a) {
       final top = a.breachTime.take(3).toList();
       if (top.isNotEmpty) {
         text.write(
-          trf(' Limits broken most: {0}.', [top.map((e) => '${e.key.label.toLowerCase()} ${e.key.limitText} '
+          trf(' Limits broken most: {0}.', [top.map((e) => '${inSentence(e.key.label)} ${e.key.limitText} '
               '(${formatDuration(e.value)})').join(', ')]),
         );
       }
@@ -98,7 +98,7 @@ String templateExplanation(Assessment a) {
   final latest = a.latestSafeStart;
   if (a.decision != Decision.noGo && down != null) {
     text.write(
-      trf(' Latest safe start {0}; must be down by {1}.', [latest == null ? 'not limited' : '${formatClock(latest)}', formatClock(down)]),
+      trf(' Latest safe start {0}; must be down by {1}.', [latest == null ? tr('not limited') : '${formatClock(latest)}', formatClock(down)]),
     );
   }
   final tight = describeTightening(a);
@@ -106,7 +106,7 @@ String templateExplanation(Assessment a) {
   if (a.caution) {
     final m = a.tightMargins.first;
     text.write(
-      trf(' Tight margin: {0} reaches {1}{2} at {3}, only {4}{5} inside the limit.', [m.rule.label.toLowerCase(), formatNumber(m.worstValue), m.rule.unitSuffix, formatClock(m.worstTime), formatNumber(m.margin), m.rule.unitSuffix]),
+      trf(' Tight margin: {0} reaches {1}{2} at {3}, only {4}{5} inside the limit.', [inSentence(m.rule.label), formatNumber(m.worstValue), m.rule.unitSuffix, formatClock(m.worstTime), formatNumber(m.margin), m.rule.unitSuffix]),
     );
   }
   return text.toString();
@@ -155,7 +155,7 @@ Map<String, Object?> assessmentFacts(
     'limits': [for (final l in a.task.limits) '${l.label} ${l.limitText}'],
     'closest_values_in_slot': [
       for (final m in a.margins)
-        trf('{0} {1}{2} at {3} (limit {4}{5})', [m.rule.label, formatNumber(m.worstValue), m.rule.unitSuffix, formatClock(m.worstTime), m.rule.limitText, m.isTight ? ', tight' : '']),
+        trf('{0} {1}{2} at {3} (limit {4}{5})', [m.rule.label, formatNumber(m.worstValue), m.rule.unitSuffix, formatClock(m.worstTime), m.rule.limitText, m.isTight ? tr(', tight') : '']),
     ],
     'limits_broken_most': [
       for (final e in a.breachTime.take(3))
@@ -170,10 +170,10 @@ Map<String, Object?> assessmentFacts(
 String? _mainHazard(Assessment a) {
   final step = a.plannedBreach ?? a.windowEndBreach;
   if (step != null && step.breaches.isNotEmpty) {
-    return step.breaches.first.rule.label.toLowerCase();
+    return inSentence(step.breaches.first.rule.label);
   }
   final top = a.breachTime;
-  return top.isEmpty ? null : top.first.key.label.toLowerCase();
+  return top.isEmpty ? null : inSentence(top.first.key.label);
 }
 
 /// Short alert that fits one SMS (160 characters), worded for [audience].
@@ -197,9 +197,9 @@ String alertText(
     body = switch (a.decision) {
       Decision.go =>
         trf('work {0}{1}.', [formatSlot(slot!.start, slot.end), by != null
-                ? ', climb down by ${formatClock(by)}'
+                ? trf(', climb down by {0}', [formatClock(by)])
                 : down != null
-                ? ', down by ${formatClock(down)}'
+                ? trf(', down by {0}', [formatClock(down)])
                 : '']),
       Decision.delay =>
         trf('do not start {0}{1}. Start {2}.', [formatClock(a.plannedStart), because, formatDayTime(slot!.start)]),
@@ -210,7 +210,7 @@ String alertText(
   } else {
     body = switch (a.decision) {
       Decision.go =>
-        trf('slot {0} holds{1}.', [formatSlot(slot!.start, slot.end), window != null && a.windowEndBreach != null ? ' until ${formatClock(window.end)}' : '']),
+        trf('slot {0} holds{1}.', [formatSlot(slot!.start, slot.end), window != null && a.windowEndBreach != null ? trf(' until {0}', [formatClock(window.end)]) : '']),
       Decision.delay =>
         trf('planned {0} fails{1}. Reschedule to {2}.', [formatClock(a.plannedStart), because, formatDayTime(slot!.start)]),
       Decision.noGo =>
@@ -257,7 +257,7 @@ String plainChange(LimitRule rule) {
     return rule.isUpperLimit ? tr('it gets too hot') : tr('it gets too cold');
   }
   if (v.startsWith('r_')) return tr('the air gets very damp');
-  return trf('{0} gets {1}', [rule.label.toLowerCase(), breakWord(rule)]);
+  return trf('{0} gets {1}', [inSentence(rule.label), breakWord(rule)]);
 }
 
 /// What breaks a limit, as a plain noun phrase: "strong wind gusts".
@@ -272,7 +272,7 @@ String _plainHazard(LimitRule rule) {
     return rule.isUpperLimit ? tr('very hot weather') : tr('very cold weather');
   }
   if (v.startsWith('r_')) return tr('very damp air');
-  return '${rule.label.toLowerCase()} ${breakWord(rule)}';
+  return '${inSentence(rule.label)} ${breakWord(rule)}';
 }
 
 /// Weather around the site, for the yellow box, in plain words without
@@ -324,7 +324,7 @@ String breakWord(LimitRule rule) => rule.isUpperLimit ? tr('too high') : tr('too
 String _firstBreach(StepCheck step) {
   final b = step.breaches.first;
   final value = b.value;
-  final name = b.rule.label.toLowerCase();
+  final name = inSentence(b.rule.label);
   if (value == null) return trf('there is no forecast for {0}', [name]);
   return trf('{0}: {1}{2} (limit {3})', [name, formatNumber(value), b.rule.unitShown, b.rule.limitShown]);
 }
@@ -387,7 +387,7 @@ String _whyText(Assessment a, String need) {
     case Decision.go:
       final slot = a.workSlot!;
       final end = a.windowEndBreach;
-      return trf('All {0} limits hold from {1} to {2}.{3}', [a.task.organiserRule.limits.length, formatClock(slot.start), formatClock(slot.end), end == null ? '' : ' Later, at ${_clockOrDay(end.time, slot.start)}, ${_firstBreach(end)}.']);
+      return trf('All {0} limits hold from {1} to {2}.{3}', [a.task.organiserRule.limits.length, formatClock(slot.start), formatClock(slot.end), end == null ? '' : trf(' Later, at {0}, {1}.', [_clockOrDay(end.time, slot.start), _firstBreach(end)])]);
     case Decision.delay:
       final step = a.plannedBreach;
       final slot = a.workSlot!;
@@ -397,10 +397,10 @@ String _whyText(Assessment a, String need) {
       return trf('{0} The first {1} window with all limits holding starts at {2}.', [why, need, _clockOrDay(slot.start, a.plannedStart)]);
     case Decision.noGo:
       final top = [
-        for (final e in a.breachTime.take(2)) e.key.label.toLowerCase(),
+        for (final e in a.breachTime.take(2)) inSentence(e.key.label),
       ];
       final longest = a.longestSafeStretch;
-      final what = top.isEmpty ? tr('the weather') : _joinAnd(top).toLowerCase();
+      final what = top.isEmpty ? tr('the weather') : inSentence(_joinAnd(top));
       final stays = top.length == 2 ? tr('stay') : tr('stays');
       if (longest == Duration.zero) {
         return trf('No safe {0} stretch: {1} {2} outside the limits the whole time.', [need, what, stays]);
@@ -426,7 +426,7 @@ String dayReason(Assessment a) {
       final end = a.windowEndBreach;
       return end == null
           ? tr('All limits hold')
-          : trf('Until {0}, then {1} {2}', [formatClock(end.time), end.breaches.first.rule.label.toLowerCase(), breakWord(end.breaches.first.rule)]);
+          : trf('Until {0}, then {1} {2}', [formatClock(end.time), inSentence(end.breaches.first.rule.label), breakWord(end.breaches.first.rule)]);
     case Decision.delay:
       final step = a.plannedBreach;
       if (step == null) return tr('Later start');

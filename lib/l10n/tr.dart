@@ -36,3 +36,8 @@ String trf(String template, List<Object?> args) {
   }
   return s;
 }
+
+/// [text] as used inside a sentence: lowercase, except in German, where
+/// nouns keep their capital ("Windböen", not "windböen").
+String inSentence(String text) =>
+    currentLanguage == AiLanguage.german ? text : text.toLowerCase();

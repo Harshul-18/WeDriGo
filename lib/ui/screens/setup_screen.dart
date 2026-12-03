@@ -9,6 +9,7 @@ import '../theme.dart';
 import '../widgets/basics.dart';
 import '../widgets/buttons.dart';
 import '../../l10n/tr.dart';
+import 'plan_parts.dart' show showLanguagePicker;
 
 /// First launch, and "Restart setup" in Settings.
 ///
@@ -98,6 +99,17 @@ class _SetupScreenState extends State<SetupScreen> {
 
   List<Widget> _stepOne() => [
         LargeTitle(tr('Welcome to WeDriGo'), subtitle: tr('Tell us who you are. Test values are filled in.')),
+        // First, so the rest of setup is already in the chosen language.
+        SectionHeader(tr('Language')),
+        InsetCard(children: [
+          ListRow(
+            key: const ValueKey('setup-language'),
+            title: tr('Language'),
+            value: context.read<AppState>().language.label,
+            chevron: true,
+            onTap: () => showLanguagePicker(context),
+          ),
+        ]),
         SectionHeader(tr('You')),
         InsetCard(children: [
           _field(tr('Name'), _name, tr('Your name')),
@@ -107,7 +119,7 @@ class _SetupScreenState extends State<SetupScreen> {
         InsetCard(children: [
           for (final r in Role.values)
             ListRow(
-              title: r.label,
+              title: tr(r.label),
               detail: r == Role.technician
                   ? tr('I work on the turbines and check if a task is safe.')
                   : tr('I plan the week and assign jobs to technicians.'),

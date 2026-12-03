@@ -361,7 +361,7 @@ Future<void> unassignWithUndo(
     ..showSnackBar(
       SnackBar(
         content: Text(
-          trf('{0} from {1}.', [removed.length > 2 ? 'Unassigned ${removed.length} technicians' : 'Unassigned ${removed.map((m) => m.assignee).join(' and ')}', removed.first.taskLabel]),
+          trf('{0} from {1}.', [removed.length > 2 ? trf('Unassigned {0} technicians', [removed.length]) : trf('Unassigned {0}', [removed.map((m) => m.assignee).join(' and ')]), removed.first.taskLabel]),
         ),
         duration: const Duration(seconds: 6),
         persist: false, // never cover the status card for long

@@ -160,7 +160,7 @@ class _MyJobsScreenState extends State<MyJobsScreen> {
                       title: j.taskLabel,
                       titleStyle: AppText.headline,
                       detail:
-                          trf('{0}, from {1}{2}', [_dayText(siteDay(j.start), today), formatClock(j.start), j.simulated ? ' · simulated' : '']),
+                          trf('{0}, from {1}{2}', [_dayText(siteDay(j.start), today), formatClock(j.start), j.simulated ? tr(' · simulated') : '']),
                       trailing: Text(
                         tr('Planned'),
                         style: AppText.headline.copyWith(
@@ -195,7 +195,7 @@ class _MyJobsScreenState extends State<MyJobsScreen> {
                       title: j.taskLabel,
                       titleStyle: AppText.headline,
                       detail:
-                          trf('{0}, down safely at {1}{2}', [_dayText(siteDay(j.doneAt ?? j.end), today), formatClock(j.doneAt ?? j.end), j.simulated ? ' · simulated' : '']),
+                          trf('{0}, down safely at {1}{2}', [_dayText(siteDay(j.doneAt ?? j.end), today), formatClock(j.doneAt ?? j.end), j.simulated ? tr(' · simulated') : '']),
                       trailing: Text(
                         tr('Done'),
                         style: AppText.headline.copyWith(color: AppColors.grey),
@@ -337,7 +337,7 @@ class _NewJobCard extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  trf('From {0}, {1}{2}', [job.from, formatClock(job.assignedAt), job.simulated ? ' · simulated' : '']),
+                  trf('From {0}, {1}{2}', [job.from, formatClock(job.assignedAt), job.simulated ? tr(' · simulated') : '']),
                   style: AppText.footnote,
                 ),
               ),

@@ -165,14 +165,14 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
       if (app.busyReason(assignedTo, slot, exceptTeamId: app.teamKeyOf(job))
           case final busy?) {
         return say(
-          trf('{0} is not free on {1}: {2}.', [assignedTo.split(' ').first, formatDate(day), busy.toLowerCase()]),
+          trf('{0} is not free on {1}: {2}.', [assignedTo.split(' ').first, formatDate(day), inSentence(busy)]),
         );
       }
     }
     if (app.busyReason(person, slot, exceptTeamId: app.teamKeyOf(job))
         case final busy?) {
       return say(
-        trf('{0} is not free on {1}: {2}.', [person.split(' ').first, formatDate(day), busy.toLowerCase()]),
+        trf('{0} is not free on {1}: {2}.', [person.split(' ').first, formatDate(day), inSentence(busy)]),
       );
     }
     final before = await app.moveJob(job, assignee: person, slot: slot);
@@ -719,7 +719,7 @@ class _DayDetail extends StatelessWidget {
     final slot = a.workSlot;
     return switch (a.decision) {
       Decision.go =>
-        trf('Fits {0}{1}', [formatSlot(slot!.start, slot.end), a.caution ? ', close to a limit' : '']),
+        trf('Fits {0}{1}', [formatSlot(slot!.start, slot.end), a.caution ? tr(', close to a limit') : '']),
       Decision.delay =>
         trf('Fits {0}, later start', [formatSlot(slot!.start, slot.end)]),
       Decision.noGo => trf('Does not fit: {0}', [dayReason(a)]),

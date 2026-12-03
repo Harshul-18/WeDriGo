@@ -961,7 +961,7 @@ class _DescribeViewState extends State<DescribeView> {
     await Future<void>.delayed(const Duration(milliseconds: 1200));
     if (!mounted) return;
     final site = app.availableSites.first.label.split(' (').first;
-    final task = app.planTasks.first.label.toLowerCase();
+    final task = inSentence(app.planTasks.first.label);
     _text.text = app.role == Role.manager ? trf('{0} at {1} from tomorrow', [task, site]) : trf('{0} at {1} tomorrow at 8', [task, site]);
     setState(() => _listening = false);
   }

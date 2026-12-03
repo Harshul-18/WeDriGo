@@ -1272,7 +1272,7 @@ class AppState extends ChangeNotifier {
         taskLabel: a.task.labelEn,
         start: slot.start,
         end: slot.end,
-        from: trf('{0}, site manager', [profile?.name ?? 'Your']),
+        from: trf('{0}, site manager', [profile?.name ?? tr('Your')]),
         assignedAt: clock.now,
         simulated: simulated,
       );
@@ -1535,7 +1535,7 @@ class AppState extends ChangeNotifier {
       if (team.length >= minTeamSize &&
           stay.isNotEmpty &&
           stay.length < minTeamSize) {
-        return trf('{0} would be left alone. Keep at least {1} together, or unassign them too.', [stay.join(' and '), minTeamSize]);
+        return trf('{0} would be left alone. Keep at least {1} together, or unassign them too.', [stay.join(tr(' and ')), minTeamSize]);
       }
     }
     return null;

@@ -71,7 +71,7 @@ class TechniciansScreen extends StatelessWidget {
                       leading: StatusDot(color),
                       title: c.technician,
                       titleStyle: AppText.headline,
-                      detail: trf('{0} · down by {1}{2}', [c.taskLabel, formatClock(c.mustBeDownBy), c.simulated ? ' · simulated' : '']),
+                      detail: trf('{0} · down by {1}{2}', [c.taskLabel, formatClock(c.mustBeDownBy), c.simulated ? tr(' · simulated') : '']),
                       trailing: Text(label, style: AppText.headline.copyWith(color: color)),
                     );
                   }(),
@@ -99,7 +99,7 @@ class TechniciansScreen extends StatelessWidget {
                     leading: const StatusDot(AppColors.grey),
                     title: c.technician,
                     titleStyle: AppText.headline,
-                    detail: trf('{0} · out at {1}{2}', [c.taskLabel, formatClock(c.checkedOutAt!), c.simulated ? ' · simulated' : '']),
+                    detail: trf('{0} · out at {1}{2}', [c.taskLabel, formatClock(c.checkedOutAt!), c.simulated ? tr(' · simulated') : '']),
                     trailing: Text(tr('Done'), style: AppText.headline.copyWith(color: AppColors.grey)),
                   ),
               ]),
@@ -136,7 +136,7 @@ class _EscalationCard extends StatelessWidget {
     final sentBy = c.smsSentAt != null ? trf('sent by SMS at {0}', [formatClock(c.smsSentAt!)]) : trf('sent at {0}', [formatClock(c.alertSince!)]);
     final detail = overdue
         ? trf('Not checked out {0} min after "be down by" {1}.', [overdueGrace.inMinutes, formatClock(c.mustBeDownBy)])
-        : trf('Alert {0}. No OK after {1} minutes.{2}', [sentBy, replyTimeout.inMinutes, c.offlineSince != null ? ' Their phone has had no data since ${formatClock(c.offlineSince!)}.' : '']);
+        : trf('Alert {0}. No OK after {1} minutes.{2}', [sentBy, replyTimeout.inMinutes, c.offlineSince != null ? trf(' Their phone has had no data since {0}.', [formatClock(c.offlineSince!)]) : '']);
     final phone = demoPhoneOf(c.technician) ?? (c.technician == app.phoneTechnician ? app.technicianProfile.phone : '');
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 12),

@@ -90,7 +90,7 @@ class _UnassignSheetState extends State<_UnassignSheet> {
       ];
       return others.isEmpty
           ? tr('Alone · needs a partner')
-          : trf('With {0}', [others.join(' and ')]);
+          : trf('With {0}', [others.join(tr(' and '))]);
     }
 
     return Padding(
@@ -198,7 +198,7 @@ class _UnassignSheetState extends State<_UnassignSheet> {
                 : everyone && leaving.length > 2
                 ? tr('Unassign everyone')
                 : leaving.length <= 2
-                ? trf('Unassign {0}', [leaving.join(' and ')])
+                ? trf('Unassign {0}', [leaving.join(tr(' and '))])
                 : trf('Unassign {0} technicians', [leaving.length]),
             key: const ValueKey('unassign-confirm'),
             busy: _busy,

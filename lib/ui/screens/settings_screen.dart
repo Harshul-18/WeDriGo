@@ -160,7 +160,7 @@ class SettingsScreen extends StatelessWidget {
                 ),
               ),
               ListRow(
-                title: trf('Switch to {0} view', [tr(other.label).toLowerCase()]),
+                title: trf('Switch to {0} view', [inSentence(tr(other.label))]),
                 chevron: true,
                 onTap: () async {
                   _backToStart(context);

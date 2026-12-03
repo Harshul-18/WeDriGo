@@ -52,7 +52,7 @@ class DecisionLogScreen extends StatelessWidget {
                     leading: StatusDot(_colorFor(e.decision)),
                     title: '${e.decision} · ${e.task}',
                     titleStyle: AppText.headline,
-                    detail: trf('{0}, {1}\nChecked {2}{3}\n{4}', [e.site, formatDayTime(e.plannedStart), formatDayTime(e.checkedAt), e.fromCache ? ' · saved forecast' : '', e.reason]),
+                    detail: trf('{0}, {1}\nChecked {2}{3}\n{4}', [e.site, formatDayTime(e.plannedStart), formatDayTime(e.checkedAt), e.fromCache ? tr(' · saved forecast') : '', e.reason]),
                   ),
               ]),
             ],

@@ -281,8 +281,8 @@ class _AssignSheetState extends State<_AssignSheet> {
                     if (!context.mounted) return;
                     Navigator.of(context).pop();
                     final message = existingJob == null
-                        ? trf('Assigned to {0}.', [names.join(' and ')])
-                        : trf('Added {0} to this job.', [names.join(' and ')]);
+                        ? trf('Assigned to {0}.', [names.join(tr(' and '))])
+                        : trf('Added {0} to this job.', [names.join(tr(' and '))]);
                     // Above the button that opened the sheet, once the sheet
                     // is gone and the page has laid out the new state.
                     WidgetsBinding.instance.addPostFrameCallback((_) {

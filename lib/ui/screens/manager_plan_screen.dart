@@ -396,7 +396,7 @@ class _BestDayCard extends StatelessWidget {
         } else if (best == null) {
           title = tr('No safe day');
           line =
-              trf('No {0} window on the {1} checked days', [windowText(week!.task).toLowerCase(), checked]);
+              trf('No {0} window on the {1} checked days', [inSentence(windowText(week!.task)), checked]);
         } else {
           final slot = best!.assessment!.workSlot!;
           title = trf('Best day: {0}', [formatDate(best!.day)]);
@@ -589,7 +589,7 @@ class _DayRow extends StatelessWidget {
     final d = day.day;
     final dateLabel = formatDate(d);
     return Semantics(
-      label: '$dateLabel${best ? ', best day' : ''}',
+      label: '$dateLabel${best ? tr(', best day') : ''}',
       child: Material(
         color: best ? status.tint.withValues(alpha: 0.45) : Colors.transparent,
         child: InkWell(

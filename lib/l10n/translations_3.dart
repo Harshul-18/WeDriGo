@@ -1,0 +1,25 @@
+// English -> [German, Spanish, Danish]. Pieces inside other sentences.
+
+const Map<String, List<String>> translations3 = {
+  ' Later, at {0}, {1}.': [' Später, um {0}, {1}.', ' Más tarde, a las {0}, {1}.', ' Senere, kl. {0}, {1}.'],
+  ' Their phone has had no data since {0}.': [' Das Telefon hat seit {0} keine Daten.', ' Su teléfono no tiene datos desde las {0}.', ' Telefonen har ikke haft data siden {0}.'],
+  ' during the work': [' während der Arbeit', ' durante el trabajo', ' under arbejdet'],
+  ' until {0}': [' bis {0}', ' hasta las {0}', ' indtil {0}'],
+  ' · saved forecast': [' · gespeicherte Prognose', ' · previsión guardada', ' · gemt prognose'],
+  ' · simulated': [' · simuliert', ' · simulado', ' · simuleret'],
+  ', climb down by {0}': [', Abstieg bis {0}', ', bajar antes de las {0}', ', ned senest kl. {0}'],
+  ', close to a limit': [', nahe an einer Grenze', ', cerca de un límite', ', tæt på en grænse'],
+  ', down by {0}': [', unten bis {0}', ', abajo a las {0}', ', nede kl. {0}'],
+  ', tight': [', knapp', ', justo', ', knapt'],
+  'Needs the whole working period': ['Braucht die ganze Arbeitszeit', 'Necesita toda la jornada', 'Kræver hele arbejdstiden'],
+  'Needs {0} of suitable weather': ['Braucht {0} geeignetes Wetter', 'Necesita {0} de tiempo adecuado', 'Kræver {0} egnet vejr'],
+  'Unassigned {0} technicians': ['{0} Personen abgezogen', '{0} técnicos desasignados', '{0} teknikere fjernet'],
+  'Unassigned {0}': ['{0} abgezogen', '{0} desasignado', '{0} fjernet'],
+  'Your': ['Deine', 'Tu', 'Din'],
+  'not limited': ['nicht begrenzt', 'sin límite', 'ikke begrænset'],
+  'You replied OK.': ['Du hast mit OK geantwortet.', 'Respondiste OK.', 'Du svarede OK.'],
+  'Not answered yet.': ['Noch nicht beantwortet.', 'Aún sin responder.', 'Ikke besvaret endnu.'],
+  ', best day': [', bester Tag', ', mejor día', ', bedste dag'],
+  ' (on and off, {0})': [' (mit Unterbrechungen, {0})', ' (de forma intermitente, {0})', ' (med pauser, {0})'],
+  'Detailed nearby weather (slow)': ['Genaues Wetter in der Umgebung (langsam)', 'Tiempo detallado en los alrededores (lento)', 'Detaljeret vejr i området (langsomt)'],
+};

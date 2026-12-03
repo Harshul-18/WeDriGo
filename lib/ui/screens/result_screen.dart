@@ -866,8 +866,8 @@ class _LimitTable extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
             child: Text(
               broken == 0
-                  ? trf('All {0} limits hold{1}', [all.length, slot == null ? '' : ' during the work'])
-                  : trf('{0} of {1} limits break{2}', [broken, all.length, slot == null ? '' : ' during the work']),
+                  ? trf('All {0} limits hold{1}', [all.length, slot == null ? '' : tr(' during the work')])
+                  : trf('{0} of {1} limits break{2}', [broken, all.length, slot == null ? '' : tr(' during the work')]),
               style: AppText.title3,
             ),
           ),
@@ -928,7 +928,7 @@ class _LimitRow extends StatelessWidget {
       final to = formatClock(s.lastBreak!.add(forecastStep));
       detail =
           '${s.breakWord[0].toUpperCase()}${s.breakWord.substring(1)} $from–$to'
-          '${s.broken < s.lastBreak!.add(forecastStep).difference(s.firstBreak!) ? ' (on and off, ${formatDuration(s.broken)})' : ''}';
+          '${s.broken < s.lastBreak!.add(forecastStep).difference(s.firstBreak!) ? trf(' (on and off, {0})', [formatDuration(s.broken)]) : ''}';
     } else {
       final base = s.tight
           ? trf('Close to the limit at {0}', [formatClock(s.worstTime!)])
