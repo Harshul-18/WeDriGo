@@ -110,7 +110,7 @@ const Map<String, List<String>> translations2 = {
   'Bundled demo forecast, not live.': ['Mitgelieferte Demo-Prognose, nicht live.', 'Previsión de demo incluida, no en directo.', 'Medfølgende demoprognose, ikke live.'],
   'Offline copy from {0}.': ['Offline-Kopie von {0}.', 'Copia sin conexión de {0}.', 'Offline-kopi fra {0}.'],
   'All day': ['Ganzer Tag', 'Todo el día', 'Hele dagen'],
-  'Site': ['Standort', 'Emplazamiento', 'Sted'],
+  'Site': ['Standort', 'Parque', 'Sted'],
   'Select a task': ['Aufgabe wählen', 'Elige una tarea', 'Vælg en opgave'],
   'Task': ['Aufgabe', 'Tarea', 'Opgave'],
   '{0} at {1} from tomorrow': ['{0} bei {1} ab morgen', '{0} en {1} desde mañana', '{0} ved {1} fra i morgen'],

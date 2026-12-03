@@ -22,4 +22,6 @@ const Map<String, List<String>> translations3 = {
   ', best day': [', bester Tag', ', mejor día', ', bedste dag'],
   ' (on and off, {0})': [' (mit Unterbrechungen, {0})', ' (de forma intermitente, {0})', ' (med pauser, {0})'],
   'Detailed nearby weather (slow)': ['Genaues Wetter in der Umgebung (langsam)', 'Tiempo detallado en los alrededores (lento)', 'Detaljeret vejr i området (langsomt)'],
+  'Site · {0}': ['Standort · {0}', 'Emplazamiento · {0}', 'Sted · {0}'],
+  'Technician · {0}': ['Techniker/in · {0}', 'Técnico · {0}', 'Tekniker · {0}'],
 };

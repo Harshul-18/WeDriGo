@@ -697,7 +697,11 @@ mixin AutoCheck<W extends StatefulWidget, R> on State<W> {
   String checkedLabel = ''; // what [result] was checked for
   bool checking = false;
   bool _slow = false;
-  String? error;
+  /// What went wrong, kept as the error itself so its text follows the
+  /// current language.
+  Object? _error;
+  String? get error => _error == null ? null : describeCheckError(_error!);
+  set error(Object? e) => _error = e;
   Timer? _slowTimer;
   int _run = 0;
   String _key = '';
@@ -756,7 +760,7 @@ mixin AutoCheck<W extends StatefulWidget, R> on State<W> {
       setState(() {
         result = null;
         checkedLabel = label;
-        error = describeCheckError(e);
+        error = e;
       });
     } finally {
       if (mounted && run == _run) {
@@ -869,7 +873,10 @@ class TaskDropdown extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
-    return DropdownMenu<String>(
+    // The menu keeps its text field's words; a new language gets a new menu.
+    return KeyedSubtree(
+      key: ValueKey(app.language),
+      child: DropdownMenu<String>(
       key: const ValueKey('task-dropdown'),
       initialSelection: app.planTask?.id,
       hintText: tr('Select a task'),
@@ -888,7 +895,7 @@ class TaskDropdown extends StatelessWidget {
             // For the manager, also whose job it is: the list mixes both.
             trailingIcon: Text(
               app.role == Role.manager
-                  ? '${t.role == Role.manager ? 'Site' : 'Technician'} · ${windowText(t)}'
+                  ? (t.role == Role.manager ? trf('Site · {0}', [windowText(t)]) : trf('Technician · {0}', [windowText(t)]))
                   : windowText(t),
               style: AppText.footnote,
             ),
@@ -897,6 +904,7 @@ class TaskDropdown extends StatelessWidget {
       onSelected: (id) {
         if (id != null) app.chooseTask(id);
       },
+      ),
     );
   }
 }
