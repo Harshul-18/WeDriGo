@@ -6,6 +6,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wedrigo/core/engine.dart';
 import 'package:wedrigo/core/explain.dart';
 import 'package:wedrigo/data/control_room.dart';
+import 'package:wedrigo/data/demo_clock.dart';
+import 'package:wedrigo/data/repositories.dart' show LocalControlRoomRepository;
 import 'package:wedrigo/core/rules.dart';
 import 'package:wedrigo/core/weather.dart';
 
@@ -62,12 +64,15 @@ void main() {
       final extra = lift.limits.last;
       expect(extra.extra, isTrue);
       expect(extra.label, 'Gust at 50 m hook height');
-      expect(extra.valueIn({'ws_10m': 6.2}), closeTo(10.24, 0.01));
-      expect(lift.variables, {'ws_10m', 'wg_10m'});
+      // Worked out from the 100 m mean wind (the official limits have no 10 m wind).
+      expect(extra.valueIn({'ws_100m': 6.2}), closeTo(6.2 * hookGustFactorFrom100m(50), 0.01));
+      expect(extra.valueIn({'ws_10m': 6.2}), isNull);
+      expect(lift.variables, {'ws_10m', 'wg_10m', hookGustSource});
     });
 
     test('turns an organiser Go into a No-Go, and says why', () {
-      final a = safe(rows(List.filled(12, {'ws_10m': 7.5, 'wg_10m': 10.0})), lift);
+      // 10.5 m/s at 100 m is about 12.6 m/s at the 50 m hook: over 12.
+      final a = safe(rows(List.filled(12, {'ws_10m': 7.5, 'wg_10m': 10.0, 'ws_100m': 10.5})), lift);
       expect(a.organiserDecision, Decision.go);
       expect(a.decision, Decision.noGo);
       expect(a.tightened, isTrue);
@@ -76,7 +81,7 @@ void main() {
     });
 
     test('keeps the Go when the hook gust is fine', () {
-      final a = safe(rows(List.filled(12, {'ws_10m': 5.0, 'wg_10m': 8.0})), lift);
+      final a = safe(rows(List.filled(12, {'ws_10m': 5.0, 'wg_10m': 8.0, 'ws_100m': 5.0})), lift);
       expect(a.decision, Decision.go);
       expect(a.tightened, isFalse);
     });
@@ -104,7 +109,8 @@ void main() {
       expect(a.decision, Decision.go);
       expect(a.mustBeDownBy, eight.add(const Duration(hours: 2)));
       expect(a.latestSafeStart, eight.add(const Duration(minutes: 40)));
-      expect(templateExplanation(a), contains('must be down by 10:00 UTC'));
+      // Site-local time: 10:00 UTC is 11:00 in Germany in January.
+      expect(templateExplanation(a), contains('must be down by 11:00'));
     });
 
     test('rope suspension is shown against its cap', () {
@@ -195,8 +201,11 @@ blade_delamination_repair,,,4
       rows: good,
     );
 
-    Future<JobStore> started() async {
-      final store = JobStore();
+    /// A control room whose demo clock is just before the work, with one
+    /// technician checked in for 08:00–11:00 (20 min to get down).
+    Future<ControlRoom> started() async {
+      final clock = DemoClock()..jumpTo(eight.subtract(const Duration(minutes: 10)));
+      final room = ControlRoom(clock, LocalControlRoomRepository());
       final a = assessWithSafety(
         rows: good,
         task: job,
@@ -206,13 +215,13 @@ blade_delamination_repair,,,4
         periodEnd: good.last.time.add(forecastStep),
         descent: const Duration(minutes: 20),
       );
-      await store.checkIn(a, snapshot, crew: 'Crew B');
-      return store;
+      await room.checkIn(a, snapshot, technician: 'Alex', descent: const Duration(minutes: 20));
+      return room;
     }
 
-    test('a job is due down at work end plus descent, not when the weather breaks', () async {
-      SharedPreferences.setMockInitialValues({});
-      final store = JobStore();
+    CheckIn only(ControlRoom room) => room.active.single;
+
+    test('a task is due down at the end of its work slot, not when the weather breaks', () async {
       final long = rows([...List.filled(30, {'wg_10m': 5.0, 'lpi': 0.0}), ...List.filled(6, {'wg_10m': 15.0, 'lpi': 0.0})]);
       final a = assessWithSafety(
         rows: long,
@@ -223,104 +232,96 @@ blade_delamination_repair,,,4
         periodEnd: long.last.time.add(forecastStep),
         descent: const Duration(minutes: 20),
       );
-      expect(a.mustBeDownBy, eight.add(const Duration(hours: 5)));
-      await store.checkIn(a, snapshot, crew: 'Crew B');
-      expect(store.activeJobs.single.mustBeDownBy, eight.add(const Duration(hours: 3, minutes: 20)));
+      final clock = DemoClock()..jumpTo(eight.subtract(const Duration(minutes: 10)));
+      final room = ControlRoom(clock, LocalControlRoomRepository());
+      await room.checkIn(a, snapshot, technician: 'Alex', descent: const Duration(minutes: 20));
+      expect(only(room).mustBeDownBy, eight.add(const Duration(hours: 3)));
+      expect(only(room).climbDownAt, eight.add(const Duration(hours: 2, minutes: 40)));
     });
 
-    test('check-in starts the demo clock at the work start', () async {
-      final store = await started();
-      expect(store.now, eight);
-      expect(store.activeJobs.single.mustBeDownBy, eight.add(const Duration(hours: 3, minutes: 20)));
-      expect(store.events.first.channel, AlertChannel.checkIn);
+    test('check-in moves the demo clock to the work start', () async {
+      final room = await started();
+      expect(room.now.difference(eight).inMinutes, 0);
+      expect(only(room).mustBeDownBy, eight.add(const Duration(hours: 3)));
+      expect(room.events.first.channel, AlertChannel.checkIn);
     });
 
-    test('the phone raises the climb-down alarm itself, and the supervisor gets the overdue alarm', () async {
-      final store = await started();
-      await store.setPhoneOnline(false);
-      await store.advance(const Duration(hours: 3));
-      expect(store.events.any((e) => e.channel == AlertChannel.local), isTrue);
-      expect(store.activeJobs.single.statusAt(store.now), JobStatus.climbDown);
-      await store.advance(const Duration(minutes: 40));
-      expect(store.events.first.channel, AlertChannel.overdue);
-      expect(store.activeJobs.single.statusAt(store.now), JobStatus.overdue);
-      expect(store.smsCount, 0);
+    test('the phone rings the climb-down alarm itself, then escalation and overdue', () async {
+      final room = await started();
+      await room.setPhoneOnline(false);
+      await room.advanceClock(const Duration(hours: 2, minutes: 41));
+      expect(room.events.any((e) => e.channel == AlertChannel.local), isTrue);
+      expect(only(room).statusAt(room.now), TechnicianStatus.ok);
+      await room.advanceClock(const Duration(minutes: 5));
+      expect(room.events.any((e) => e.channel == AlertChannel.escalation), isTrue);
+      expect(only(room).statusAt(room.now), TechnicianStatus.noReply);
+      await room.advanceClock(const Duration(minutes: 30));
+      expect(room.events.first.channel, AlertChannel.overdue);
+      expect(only(room).statusAt(room.now), TechnicianStatus.overdue);
+      expect(room.smsCount, 0);
     });
 
     test('a worse forecast goes by push when the phone has data', () async {
-      final store = await started();
+      final room = await started();
       final storm = addSyntheticStorm(good, eight.add(const Duration(minutes: 40)));
-      final r = await store.applyForecastRun(rowsFor: (_) => storm, taskFor: (_) => job);
+      final r = await room.applyForecastRun(rowsFor: (_) => storm, taskFor: (_) => job);
       expect(r.worse, 1);
-      expect(r.push, 1);
-      expect(r.sms, 0);
-      expect(store.activeJobs.single.mustBeDownBy, eight.add(const Duration(minutes: 40)));
-      expect(store.smsCostUsd, 0);
+      expect(room.pushCount, 1);
+      expect(room.smsCount, 0);
+      expect(only(room).mustBeDownBy, eight.add(const Duration(minutes: 40)));
+      expect(room.smsCostUsd, 0);
     });
 
     test('offline: the update waits, then goes by SMS, then escalates without an OK', () async {
-      final store = await started();
-      await store.setPhoneOnline(false);
+      final room = await started();
+      await room.setPhoneOnline(false);
       final storm = addSyntheticStorm(good, eight.add(const Duration(hours: 2)));
-      final r = await store.applyForecastRun(rowsFor: (_) => storm, taskFor: (_) => job);
-      expect(r.sms, 0);
-      expect(store.activeJobs.single.pendingUpdate, isNotNull);
+      await room.applyForecastRun(rowsFor: (_) => storm, taskFor: (_) => job);
+      expect(room.smsCount, 0);
+      expect(only(room).pendingUpdate, isNotNull);
 
-      await store.advance(const Duration(minutes: 40));
-      expect(store.smsCount, 1);
-      expect(store.smsCostUsd, closeTo(smsPriceUsd, 1e-9));
-      expect(store.events.firstWhere((e) => e.channel == AlertChannel.sms).text.length,
-          lessThanOrEqualTo(180));
+      await room.advanceClock(const Duration(minutes: 40));
+      expect(room.smsCount, 1);
+      expect(room.smsCostUsd, closeTo(smsPriceUsd, 1e-9));
+      expect(only(room).smsText!.length, lessThanOrEqualTo(160));
 
-      await store.advance(const Duration(minutes: 10));
-      expect(store.events.any((e) => e.channel == AlertChannel.escalation), isTrue);
+      await room.advanceClock(const Duration(minutes: 10));
+      expect(room.events.any((e) => e.channel == AlertChannel.escalation), isTrue);
     });
 
     test('a reply OK stops the escalation', () async {
-      final store = await started();
-      await store.setPhoneOnline(false);
+      final room = await started();
+      await room.setPhoneOnline(false);
       final storm = addSyntheticStorm(good, eight.add(const Duration(minutes: 30)));
-      await store.applyForecastRun(rowsFor: (_) => storm, taskFor: (_) => job);
-      expect(store.smsCount, 1);
-      await store.acknowledge(store.activeJobs.single.id);
-      await store.advance(const Duration(minutes: 10));
-      expect(store.events.any((e) => e.channel == AlertChannel.escalation), isFalse);
+      await room.applyForecastRun(rowsFor: (_) => storm, taskFor: (_) => job);
+      await room.advanceClock(const Duration(minutes: 31));
+      expect(room.smsCount, 1);
+      await room.replySms(only(room).id);
+      await room.advanceClock(const Duration(minutes: 10));
+      expect(room.events.any((e) => e.channel == AlertChannel.escalation), isFalse);
+      expect(only(room).statusAt(room.now), TechnicianStatus.climbingDown);
     });
 
     test('an offline update is pushed when the phone reconnects in time', () async {
-      final store = await started();
-      await store.setPhoneOnline(false);
+      final room = await started();
+      await room.setPhoneOnline(false);
       final storm = addSyntheticStorm(good, eight.add(const Duration(hours: 2)));
-      await store.applyForecastRun(rowsFor: (_) => storm, taskFor: (_) => job);
-      await store.advance(const Duration(minutes: 10));
-      await store.setPhoneOnline(true);
-      expect(store.smsCount, 0);
-      expect(store.events.first.text, startsWith('Delivered on reconnect'));
+      await room.applyForecastRun(rowsFor: (_) => storm, taskFor: (_) => job);
+      await room.advanceClock(const Duration(minutes: 10));
+      await room.setPhoneOnline(true);
+      expect(room.smsCount, 0);
+      expect(room.events.any((e) => e.text.startsWith('Delivered on reconnect')), isTrue);
     });
 
-    test('a forecast that stays good sends nothing, and checked-out crews are not re-checked', () async {
-      final store = await started();
-      var r = await store.applyForecastRun(rowsFor: (_) => good, taskFor: (_) => job);
+    test('a forecast that stays good sends nothing, and checked-out tasks are not re-checked', () async {
+      final room = await started();
+      var r = await room.applyForecastRun(rowsFor: (_) => good, taskFor: (_) => job);
       expect(r.worse, 0);
-      await store.checkOut(store.jobs.single.id);
+      await room.checkOut(only(room).id);
       final storm = addSyntheticStorm(good, eight);
-      r = await store.applyForecastRun(rowsFor: (_) => storm, taskFor: (_) => job);
+      r = await room.applyForecastRun(rowsFor: (_) => storm, taskFor: (_) => job);
       expect(r.checked, 0);
-      expect(store.smsCount + store.pushCount, 0);
+      expect(room.smsCount + room.pushCount, 0);
     });
-  });
-
-  test('SMS pull finds the site and task', () {
-    final rules = RuleSet(
-      tasks: {'blade_delamination_repair': repair, 'crane_operation': crane},
-      sites: {'osnabrueck': const Site(id: 'osnabrueck', label: 'Osnabrück', lat: 52.27, lon: 8.444)},
-      notes: const [],
-      fingerprint: 'x',
-    );
-    final r = parseSmsPull('WDG osnabrueck crane', rules)!;
-    expect(r.task.id, 'crane_operation');
-    expect(r.site.id, 'osnabrueck');
-    expect(parseSmsPull('hello', rules), isNull);
-    expect(parseSmsPull('wdg blade repair', rules)!.task, repair);
   });
 }

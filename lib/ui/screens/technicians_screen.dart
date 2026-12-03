@@ -139,7 +139,7 @@ class _EscalationCard extends StatelessWidget {
         ? 'Not checked out ${overdueGrace.inMinutes} min after "be down by" ${formatClock(c.mustBeDownBy)}.'
         : 'Alert $sentBy. No OK after ${replyTimeout.inMinutes} minutes.'
             '${c.offlineSince != null ? ' Their phone has had no data since ${formatClock(c.offlineSince!)}.' : ''}';
-    final phone = demoPhoneOf(c.technician) ?? (c.technician == app.profile?.name ? app.profile!.phone : '');
+    final phone = demoPhoneOf(c.technician) ?? (c.technician == app.phoneTechnician ? app.technicianProfile.phone : '');
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 12),
       decoration: BoxDecoration(color: AppColors.noGo, borderRadius: BorderRadius.circular(AppSizes.cardRadius)),

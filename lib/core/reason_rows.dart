@@ -249,12 +249,14 @@ class LimitSummary {
 }
 
 /// Every limit of [a]'s task over its checked period ([Assessment.plannedStart]
-/// to [Assessment.periodEnd]), worst first: broken, then close, then fine.
+/// to [Assessment.periodEnd], or [from] to [to]), worst first: broken, then close, then fine.
 /// Built from the same rows and limits as the verdict; it never changes it.
-List<LimitSummary> limitSummaries(Assessment a, List<WeatherRow> rows) {
+List<LimitSummary> limitSummaries(Assessment a, List<WeatherRow> rows, {DateTime? from, DateTime? to}) {
+  final start = from ?? a.plannedStart;
+  final end = to ?? a.periodEnd;
   final inPeriod = [
     for (final r in rows)
-      if (!r.time.isBefore(a.plannedStart) && r.time.isBefore(a.periodEnd)) r,
+      if (!r.time.isBefore(start) && r.time.isBefore(end)) r,
   ];
   final out = <LimitSummary>[];
   for (final rule in a.task.limits) {

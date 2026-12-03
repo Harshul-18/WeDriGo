@@ -40,7 +40,7 @@ const Map<String, String> variableLabels = {
   'wg_100m': 'Wind gusts',
   'lpi': 'Lightning probability',
   'tp': 'Precipitation (10 min)',
-  'tp_1h': 'Precipitation (1 h)',
+  'tp_1h': 'Precipitation per hour',
   't_2m': 'Temperature',
   'r_50m': 'Relative humidity at 50 m',
   'r_100m': 'Relative humidity',
@@ -83,7 +83,12 @@ class LimitRule {
     this.extra = false,
   });
 
-  String get label => labelOverride ?? variableLabels[variable] ?? variable;
+  String get label {
+    if (labelOverride != null) return labelOverride!;
+    // Tasks have an upper and a lower temperature limit; name them apart.
+    if (variable == 't_2m') return isUpperLimit ? 'Max temperature' : 'Min temperature';
+    return variableLabels[variable] ?? variable;
+  }
 
   /// The forecast variable this limit reads.
   String get sourceVariable => scaleFrom ?? variable;
@@ -128,7 +133,22 @@ class LimitRule {
 
   String get unitSuffix => unit.isEmpty ? '' : ' $unit';
 
+  /// [unitSuffix] for the screen: a non-breaking space before the unit and a
+  /// word joiner after "/", so "12 m/s" and "0 kg/m²" never wrap.
+  String get unitShown => unit.isEmpty ? '' : '\u00A0${unit.replaceAll('/', '/\u2060')}';
+
   String get limitText => '${op.symbol} ${formatNumber(threshold)}$unitSuffix';
+
+  /// [limitText] with ≤ and ≥ instead of the CSV's <= and >=, for people.
+  String get limitShown {
+    final sign = switch (op) {
+      Comparison.lt => '<',
+      Comparison.le => '≤',
+      Comparison.gt => '>',
+      Comparison.ge => '≥',
+    };
+    return '$sign\u00A0${formatNumber(threshold)}$unitShown';
+  }
 }
 
 /// Variable name of the computed 3-second gust at hook height.

@@ -20,7 +20,7 @@ String _asset(String name) => File('assets/$name').readAsStringSync();
 
 Map<String, dynamic> _serverBody({String? sites}) => {
       'thresholdsCsv': _asset('thresholds.csv'),
-      'sitesCsv': sites ?? _asset('sites.csv').replaceFirst('Osnabrück', 'Osnabrück (server)'),
+      'sitesCsv': sites ?? _asset('sites.csv').replaceFirst('\nsuderdeich,Suderdeich,', '\nsuderdeich,Suderdeich (server),'),
       'taskSettingsCsv': _asset('task_settings.csv'),
       'weatherEndpoint': 'https://example.test/forecast',
       'version': 'abcd1234',
@@ -44,7 +44,7 @@ void main() {
     expect(config.source, ConfigSource.server);
     expect(config.weatherEndpoint, 'https://example.test/forecast');
     final rules = config.toRuleSet();
-    expect(rules.sites.values.first.label, 'Osnabrück (server)');
+    expect(rules.sites.values.first.label, 'Suderdeich (server)');
     expect(rules.notes.last, contains('vabcd1234'));
 
     // Offline next start: the saved copy is used.
@@ -54,7 +54,7 @@ void main() {
       client: MockClient((_) async => throw const SocketException('offline')),
     );
     expect(offline.source, ConfigSource.saved);
-    expect(offline.toRuleSet().sites.values.first.label, 'Osnabrück (server)');
+    expect(offline.toRuleSet().sites.values.first.label, 'Suderdeich (server)');
     expect(offline.label, contains('Server not reachable'));
   });
 

@@ -909,6 +909,29 @@ StepCheck? yellowWarningStep({
   return null;
 }
 
+/// The first step within [yellowWarningMargin] after [slot] ends where an
+/// organiser limit of [task] breaks, or null. For the manager's week: a Go
+/// that ends just before a storm still counts as Go, but the screen says so.
+/// Information only; it never changes the verdict.
+StepCheck? weatherTurnAfter({
+  required List<WeatherRow> rows,
+  required TaskRule task,
+  required TimeSlot slot,
+}) {
+  final to = slot.end.add(yellowWarningMargin);
+  final limits = task.organiserRule.limits;
+  for (final row in rows) {
+    if (row.time.isBefore(slot.end) || row.time.isAfter(to)) continue;
+    final breaches = <LimitBreach>[];
+    for (final limit in limits) {
+      final value = limit.valueIn(row.values);
+      if (value != null && !limit.isSatisfied(value)) breaches.add(LimitBreach(limit, value));
+    }
+    if (breaches.isNotEmpty) return StepCheck(row.time, breaches);
+  }
+  return null;
+}
+
 /// The earliest slot of [required] in [from, to] where every organiser limit
 /// of [task] holds, starting at least [yellowWarningLeadTime] after [now].
 TimeSlot? rescheduleSlot({

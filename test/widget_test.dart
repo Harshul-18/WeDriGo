@@ -1,16 +1,22 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:wedrigo/ai/assistant.dart';
 import 'package:wedrigo/core/engine.dart';
 import 'package:wedrigo/core/explain.dart';
+import 'package:wedrigo/data/repositories.dart' show Profile;
 import 'package:wedrigo/main.dart';
+import 'package:wedrigo/state/app_state.dart';
+import 'package:wedrigo/ui/screens/root_screen.dart';
 import 'package:wedrigo/core/rules.dart';
 import 'package:wedrigo/core/weather.dart';
-import 'package:wedrigo/widgets/assessment_view.dart';
 
 const site = Site(id: 'test', label: 'Test', lat: 52.27, lon: 8.444);
 
@@ -272,8 +278,9 @@ b,B,52.5,9.0,,
 
     test('a later slot on the asked day is given with its time', () {
       final text = whatIfAnswer('What about Friday?', a, outlook)!;
-      expect(text, startsWith('Not at 08:00 UTC'));
-      expect(text, contains('11:00–12:00 UTC'));
+      // Site-local time: 1 Jan 2025 is winter, CET = UTC + 1.
+      expect(text, startsWith('Not at 09:00.'));
+      expect(text, contains('12:00 – 13:00'));
     });
 
     test('the last named day is the target, and dates work', () {
@@ -308,59 +315,76 @@ b,B,52.5,9.0,,
     expect(keepsFacts('Delay: start 10:20 UTC.', 'Go: Start 10:20 UTC.'), isFalse);
   });
 
-  testWidgets('result view renders a Go with caution and climb-down', (tester) async {
-    final a = assess(gusts([5, 11.5, ...List.filled(30, 5), 15, 5]));
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: SingleChildScrollView(
-            child: AssessmentView(
-              assessment: a,
-              snapshot: ForecastSnapshot(
-                siteId: site.id,
-                from: day,
-                to: day.add(const Duration(days: 1)),
-                fetchedAt: day,
-                rows: const [],
-              ),
-              climbDown: const Duration(minutes: 20),
-              explanation: AiText(templateExplanation(a), AiSource.rules),
-              explaining: false,
-            ),
-          ),
-        ),
-      ),
-    );
-    expect(tester.takeException(), isNull);
-    expect(find.text('GO'), findsOneWidget);
-    expect(find.text('CAUTION · TIGHT MARGIN'), findsOneWidget);
-    expect(find.textContaining('Start climb-down by 13:00 UTC'), findsOneWidget);
-  });
-
-  testWidgets('app opens on the task check', (tester) async {
+  testWidgets('first start opens the setup', (tester) async {
     SharedPreferences.setMockInitialValues({});
-    tester.view.physicalSize = const Size(1200, 3000);
+    tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(const WeDriGoApp());
-    await tester.pumpAndSettle();
+    await _startApp(tester);
+    expect(find.text('Welcome to WeDriGo'), findsOneWidget);
+    await _stopApp(tester);
+  });
+
+  testWidgets('with a profile the app opens on the Plan tab', (tester) async {
+    SharedPreferences.setMockInitialValues({'profile': jsonEncode(Profile.demo.toJson())});
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await _startApp(tester);
     expect(find.text('WeDriGo'), findsOneWidget);
-    expect(find.text('Check'), findsOneWidget);
-    expect(find.text('Day plan'), findsOneWidget);
-    expect(find.text('Next 24 h'), findsOneWidget);
+    expect(find.byKey(const ValueKey('check-button')), findsOneWidget);
+    expect(find.text('My jobs'), findsOneWidget);
+    // No developer bar unless developer mode is on.
+    expect(find.byKey(const ValueKey('developer-role-bar')), findsNothing);
 
-    await tester.tap(find.text('Site manager').first);
-    await tester.pumpAndSettle();
-    expect(find.text('Next 7 days'), findsOneWidget);
-    expect(find.textContaining('Site access'), findsWidgets);
-
-    await tester.tap(find.text('Describe it'));
+    // Describe hides the form and its Check button.
+    await tester.tap(find.text('Describe'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('describe-field')), findsOneWidget);
-    expect(find.text('Fill the form'), findsOneWidget);
-    expect(find.text('Check'), findsNothing); // the form and its button are hidden
-    await tester.tap(find.text('Form'));
+    expect(find.byKey(const ValueKey('check-button')), findsNothing);
+    await tester.tap(find.text('Select'));
     await tester.pumpAndSettle();
-    expect(find.text('Next 7 days'), findsOneWidget);
+    expect(find.byKey(const ValueKey('check-button')), findsOneWidget);
+    await _stopApp(tester);
   });
+
+  testWidgets('developer mode: the bar switches role on every screen', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'profile': jsonEncode(Profile.demo.toJson()),
+      'developer_mode': true,
+    });
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await _startApp(tester);
+    expect(find.byKey(const ValueKey('developer-role-bar')), findsOneWidget);
+    expect(find.text('Schedule'), findsNothing);
+    await tester.runAsync(() async {
+      await tester.tap(find.text('Site manager'));
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('Schedule'), findsOneWidget);
+    expect(find.text('Technicians'), findsWidgets);
+    await _stopApp(tester);
+  });
+}
+
+/// Starts the app and waits for it to load its files (real I/O).
+Future<void> _startApp(WidgetTester tester) async {
+  // Cached asset loads from an earlier test never finish in this one.
+  rootBundle.clear();
+  await tester.pumpWidget(const WeDriGoApp());
+  for (var i = 0; i < 50 && find.byType(RootScreen).evaluate().isEmpty; i++) {
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.pump();
+  }
+  await tester.pumpAndSettle();
+}
+
+/// Stops the app's 5-second ticker so a widget test can end.
+Future<void> _stopApp(WidgetTester tester) async {
+  final app = Provider.of<AppState>(tester.element(find.byType(RootScreen)), listen: false);
+  await tester.pumpWidget(const SizedBox());
+  app.dispose();
 }

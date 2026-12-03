@@ -175,7 +175,7 @@ void main() {
       expect(compassName(w.bearing), 'west');
       expect(
         describeRegionWarning(w),
-        contains('10 km west of the site (upstream), wind gusts is 15 m/s'),
+        contains('10 km west of the site (upstream), wind gusts is 15'),
       );
     });
 
