@@ -213,6 +213,7 @@ Assessment assessManagerDay({
   required DateTime workEnd,
   required Duration required,
   required DateTime cutoff,
+  bool Function(TimeSlot slot)? nearbyWeatherAllows,
 }) {
   final normal = checkTask(
     rows: rows,
@@ -232,6 +233,7 @@ Assessment assessManagerDay({
 
   BufferCheck? rejected;
   BufferCheck? chosen;
+  var nearbyWeatherRejected = false;
   for (var start = first.start;
       !start.add(required).isAfter(workEnd);
       start = start.add(forecastStep)) {
@@ -249,11 +251,33 @@ Assessment assessManagerDay({
       rejected ??= check;
       continue;
     }
+    if (nearbyWeatherAllows != null && !nearbyWeatherAllows(slot)) {
+      nearbyWeatherRejected = true;
+      continue;
+    }
     chosen = check;
     break;
   }
 
-  if (rejected == null) {
+  if (chosen == null && nearbyWeatherRejected && rejected == null) {
+    return Assessment(
+      decision: Decision.noGo,
+      task: normal.task,
+      site: normal.site,
+      plannedStart: normal.plannedStart,
+      required: normal.required,
+      periodEnd: normal.periodEnd,
+      workSlot: null,
+      suitableWindow: null,
+      plannedBreach: normal.plannedBreach,
+      windowEndBreach: normal.windowEndBreach,
+      margins: const [],
+      checks: normal.checks,
+      nearbyWeatherBlocked: true,
+    );
+  }
+
+  if (rejected == null && !nearbyWeatherRejected) {
     // The normal slot stands; note when the buffer could not be verified.
     return chosen?.status == BufferStatus.unverified ? normal.withBuffer(chosen!) : normal;
   }
@@ -291,6 +315,7 @@ Assessment assessManagerDay({
     margins: slot == null ? const [] : marginsOver(rows, rule, slot),
     checks: normal.checks,
     buffer: rejected,
+    nearbyWeatherBlocked: nearbyWeatherRejected && chosen == null,
   );
 }
 
@@ -396,6 +421,9 @@ class Assessment {
   /// Null when the check was off or found nothing to report.
   final BufferCheck? buffer;
 
+  /// Nearby-area weather ruled out every otherwise suitable operation slot.
+  final bool nearbyWeatherBlocked;
+
   const Assessment({
     required this.decision,
     required this.task,
@@ -413,6 +441,7 @@ class Assessment {
     this.organiserDecision,
     this.tightenedBy = const [],
     this.buffer,
+    this.nearbyWeatherBlocked = false,
   });
 
   Assessment withBuffer(BufferCheck check) => Assessment(
@@ -432,6 +461,7 @@ class Assessment {
         organiserDecision: organiserDecision,
         tightenedBy: tightenedBy,
         buffer: check,
+        nearbyWeatherBlocked: nearbyWeatherBlocked,
       );
 
   /// Work plus descent: the continuous window the task needs.
@@ -506,6 +536,7 @@ Assessment assessTask({
   required Duration required,
   required DateTime periodEnd,
   Duration descent = Duration.zero,
+  bool Function(TimeSlot slot)? slotAllowed,
 }) {
   final start = alignToStep(plannedStart);
   final checks = checkPeriod(rows, task, start, periodEnd);
@@ -514,13 +545,22 @@ Assessment assessTask({
   var decision = Decision.noGo;
   TimeSlot? workSlot;
   TimeSlot? window;
+  var nearbyWeatherRejected = false;
   for (final w in suitableWindows(checks)) {
-    final slotStart = w.start.isAfter(start) ? w.start : start;
-    if (w.end.difference(slotStart) < need) continue;
-    decision = slotStart == start ? Decision.go : Decision.delay;
-    workSlot = TimeSlot(slotStart, slotStart.add(required));
-    window = w;
-    break;
+    var slotStart = w.start.isAfter(start) ? w.start : start;
+    while (!slotStart.add(need).isAfter(w.end)) {
+      final candidate = TimeSlot(slotStart, slotStart.add(required));
+      if (slotAllowed != null && !slotAllowed(candidate)) {
+        nearbyWeatherRejected = true;
+        slotStart = slotStart.add(forecastStep);
+        continue;
+      }
+      decision = slotStart == start ? Decision.go : Decision.delay;
+      workSlot = candidate;
+      window = w;
+      break;
+    }
+    if (workSlot != null) break;
   }
 
   final plannedEnd = start.add(need);
@@ -557,6 +597,7 @@ Assessment assessTask({
     margins: workSlot == null ? const [] : marginsOver(rows, task, workSlot),
     checks: checks,
     descent: descent,
+    nearbyWeatherBlocked: nearbyWeatherRejected && workSlot == null,
   );
 }
 
@@ -813,6 +854,7 @@ Assessment checkTask({
   required DateTime plannedStart,
   required Duration required,
   required DateTime periodEnd,
+  bool Function(TimeSlot slot)? slotAllowed,
 }) =>
     assessTask(
       rows: rows,
@@ -821,6 +863,7 @@ Assessment checkTask({
       plannedStart: plannedStart,
       required: required,
       periodEnd: periodEnd,
+      slotAllowed: slotAllowed,
     );
 
 // ---------------------------------------------------------------------------

@@ -104,6 +104,7 @@ class _ManagerPlanScreenState extends State<ManagerPlanScreen> with AutoCheck<Ma
           _WeekCard(week: week, best: best, onOpen: _openDay),
         ],
         if (note != null) SectionNote(note),
+        if (week?.regionalNote case final regionalNote?) SectionNote(regionalNote),
       ],
       sheet: null,
     );

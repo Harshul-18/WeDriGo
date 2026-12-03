@@ -3,7 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../ai/interfaces.dart';
 import '../../core/engine.dart';
-import '../../core/explain.dart' show describeStep;
+import '../../core/explain.dart' show describeRegionWarning, describeStep;
 import '../../core/format.dart';
 import '../../core/reason_rows.dart';
 import '../../core/weather.dart' show WeatherRow;
@@ -173,7 +173,7 @@ class _ResultScreenState extends State<ResultScreen> {
                   ),
                   child: Text(explanations.explain(a), style: AppText.body),
                 ),
-                if (widget.result.warning != null) ...[
+                if (widget.result.hasYellowWarning) ...[
                   const SizedBox(height: 12),
                   _YellowWarningCard(
                     result: widget.result,
@@ -197,6 +197,10 @@ class _ResultScreenState extends State<ResultScreen> {
                 const SizedBox(height: 16),
                 _LimitTable(a: a, rows: widget.result.snapshot.rows),
                 if (sourceNote(widget.result.snapshot) case final note?) ...[
+                  const SizedBox(height: 12),
+                  Text(note, style: AppText.caption),
+                ],
+                if (widget.result.region?.problemText case final note?) ...[
                   const SizedBox(height: 12),
                   Text(note, style: AppText.caption),
                 ],
@@ -249,7 +253,9 @@ class _ResultScreenState extends State<ResultScreen> {
 }
 
 /// The yellow warning: a limit breaks within 4 h of the planned work, at
-/// least 6 h after the check, plus the earliest safe slot in the next 7 days.
+/// least 6 h after the check, at the site or around it (gusts, rain and
+/// lightning upstream, ice within 25 km), plus the earliest safe slot in the
+/// next 7 days.
 class _YellowWarningCard extends StatelessWidget {
   final CheckResult result;
   final bool busy;
@@ -261,7 +267,8 @@ class _YellowWarningCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final step = result.warning!;
+    final step = result.warning;
+    final nearby = result.regionWarnings;
     final slot = result.suggestedSlot;
     final String next;
     if (slot != null) {
@@ -287,10 +294,19 @@ class _YellowWarningCard extends StatelessWidget {
             Text('Yellow warning', style: AppText.headline.copyWith(color: AppColors.warningText)),
           ]),
           const SizedBox(height: 6),
+          if (step != null)
+            Text('At ${formatDayTime(step.time)}, ${describeStep(step)}.', style: AppText.body),
+          for (final w in nearby) ...[
+            if (step != null || w != nearby.first) const SizedBox(height: 4),
+            Text(describeRegionWarning(w), style: AppText.body),
+          ],
+          const SizedBox(height: 4),
           Text(
-            'At ${formatDayTime(step.time)}, ${describeStep(step)}. '
-            'That is within ${yellowWarningMargin.inHours} h of the planned work, '
-            'and the forecast may still change.',
+            nearby.isEmpty
+                ? 'That is within ${yellowWarningMargin.inHours} h of the planned work, '
+                    'and the forecast may still change.'
+                : 'That is within ${yellowWarningMargin.inHours} h of the planned work. '
+                    'The forecast may still change, and weather nearby can reach the site.',
             style: AppText.body,
           ),
           const SizedBox(height: 8),

@@ -28,7 +28,12 @@ List<WeatherRow> _rows({List<DateTime> breaches = const [], List<DateTime> noVal
         ),
     ];
 
-Assessment _assess(List<WeatherRow> rows, {DateTime? cutoff}) => assessManagerDay(
+Assessment _assess(
+  List<WeatherRow> rows, {
+  DateTime? cutoff,
+  bool Function(TimeSlot slot)? nearbyWeatherAllows,
+}) =>
+    assessManagerDay(
       rows: rows,
       task: _task,
       site: _site,
@@ -36,6 +41,7 @@ Assessment _assess(List<WeatherRow> rows, {DateTime? cutoff}) => assessManagerDa
       workEnd: _at(17),
       required: const Duration(hours: 2),
       cutoff: cutoff ?? _day,
+      nearbyWeatherAllows: nearbyWeatherAllows,
     );
 
 BufferCheck _buffer(List<WeatherRow> rows, TimeSlot slot, {DateTime? cutoff}) => checkSlotBuffer(
@@ -133,6 +139,65 @@ void main() {
       expect(a.buffer!.status, BufferStatus.unverified);
       expect(bufferWarning(a.buffer!), contains('Could not verify'));
     });
+
+    test('nearby area checks only the operation slot and can move the start later', () {
+      final checkedSlots = <TimeSlot>[];
+      final a = assessManagerDay(
+        rows: _rows(),
+        task: _task,
+        site: _site,
+        workStart: _at(8),
+        workEnd: _at(17),
+        required: const Duration(hours: 2),
+        cutoff: _day,
+        nearbyWeatherAllows: (slot) {
+          checkedSlots.add(slot);
+          return slot.start != _at(8);
+        },
+      );
+      expect(a.decision, Decision.delay);
+      expect(a.workSlot!.start, _at(8, 10));
+      expect(checkedSlots, isNotEmpty);
+      expect(checkedSlots.every((s) => !s.start.isBefore(_at(8)) && !s.end.isAfter(_at(17))), isTrue);
+    });
+
+    test('a regional breach across every candidate slot is reported as nearby-weather No-Go', () {
+      final a = assessManagerDay(
+        rows: _rows(),
+        task: _task,
+        site: _site,
+        workStart: _at(8),
+        workEnd: _at(17),
+        required: const Duration(hours: 2),
+        cutoff: _day,
+        nearbyWeatherAllows: (_) => false,
+      );
+      expect(a.decision, Decision.noGo);
+      expect(a.workSlot, isNull);
+      expect(a.nearbyWeatherBlocked, isTrue);
+      expect(whyText(a), contains('Nearby weather rules out every otherwise suitable slot'));
+    });
+  });
+
+  test('checkTask regional predicate checks candidate operation slots only', () {
+    final checkedSlots = <TimeSlot>[];
+    final assessment = checkTask(
+      rows: _rows(),
+      task: _task,
+      site: _site,
+      plannedStart: _at(8),
+      required: const Duration(hours: 2),
+      periodEnd: _at(17),
+      slotAllowed: (slot) {
+        checkedSlots.add(slot);
+        return slot.start != _at(8);
+      },
+    );
+
+    expect(assessment.decision, Decision.delay);
+    expect(assessment.workSlot!.start, _at(8, 10));
+    expect(checkedSlots, isNotEmpty);
+    expect(checkedSlots.every((s) => !s.start.isBefore(_at(8)) && !s.end.isAfter(_at(17))), isTrue);
   });
 
   test('temperature, humidity and icing limits are ignored in the buffer', () {

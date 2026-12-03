@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../ai/interfaces.dart' show FormGuess;
 import '../core/engine.dart';
 import '../core/format.dart';
+import '../core/region.dart';
 import '../core/rules.dart';
 import '../core/weather.dart';
 import '../data/alarms.dart';
@@ -65,10 +66,15 @@ class CheckResult {
   /// exceeded (see [yellowWarningStep]). Null when there is none.
   final StepCheck? warning;
 
-  /// With a [warning]: the earliest safe slot in the following 7 days.
+  /// The same yellow warning for the weather around the site: gusts,
+  /// precipitation and lightning upstream, ice within 25 km (see
+  /// [checkRegion]). Null when the check did not run.
+  final RegionCheck? region;
+
+  /// With a yellow warning: the earliest safe slot in the following 7 days.
   final TimeSlot? suggestedSlot;
 
-  /// With a [warning]: why the 7-day search could not run.
+  /// With a yellow warning: why the 7-day search could not run.
   final String? suggestionError;
 
   const CheckResult(
@@ -76,9 +82,16 @@ class CheckResult {
     this.snapshot, {
     this.assignedJobId,
     this.warning,
+    this.region,
     this.suggestedSlot,
     this.suggestionError,
   });
+
+  /// Limits exceeded near the site, earliest first.
+  List<RegionWarning> get regionWarnings => region?.warnings ?? const [];
+
+  /// True when the site or the area around it gives a yellow warning.
+  bool get hasYellowWarning => warning != null || regionWarnings.isNotEmpty;
 }
 
 /// One day in the manager's week view. [assessment] is null without data.
@@ -94,8 +107,9 @@ class WeekResult {
   final TaskRule task;
   final List<DayResult> days;
   final ForecastSnapshot snapshot;
+  final String? regionalNote;
 
-  const WeekResult(this.site, this.task, this.days, this.snapshot);
+  const WeekResult(this.site, this.task, this.days, this.snapshot, {this.regionalNote});
 
   /// The earliest Go day, else the earliest Delay day.
   DayResult? get bestDay {
@@ -348,6 +362,10 @@ class AppState extends ChangeNotifier {
   // ------------------------------------------------------------------ Check
 
   /// Checks a task for the next 24 hours from [start] (local minutes on [day]).
+  ///
+  /// With [regional], the yellow warning also looks at the weather around
+  /// the site ([checkRegion]). It downloads more and takes a few seconds, so
+  /// only checks that open the result screen ask for it.
   Future<CheckResult> runCheck({
     required Site site,
     required TaskRule task,
@@ -355,6 +373,7 @@ class AppState extends ChangeNotifier {
     required int startMinutes,
     Duration? required,
     String? assignedJobId,
+    bool regional = false,
   }) async {
     final plannedStart = siteTimeToUtc(day, startMinutes);
     final need = task.window ?? required ?? const Duration(hours: 8);
@@ -377,12 +396,15 @@ class AppState extends ChangeNotifier {
       required: need,
       now: now,
     );
+    final region = regional ? await _regionCheck(site, task, a.plannedStart, need, now) : null;
     TimeSlot? suggested;
     String? suggestionError;
-    if (warning != null) {
+    if (warning != null || (region?.warnings.isNotEmpty ?? false)) {
       // Search the following 7 local days for a safe start.
-      final from = siteTimeToUtc(day.add(const Duration(days: 1)), 0);
-      final to = siteTimeToUtc(day.add(const Duration(days: 8)), 0);
+      final days = [for (var i = 1; i <= 7; i++) day.add(Duration(days: i))];
+      final periods = _technicianOperationPeriods(site, days);
+      final from = periods.first.start;
+      final to = periods.last.end;
       try {
         final later = await loadForecast(
           site: site,
@@ -391,7 +413,8 @@ class AppState extends ChangeNotifier {
           variables: rules.variables,
           cache: cache,
         );
-        suggested = rescheduleSlot(rows: later.rows, task: task, from: from, to: to, required: need, now: now);
+        final field = await _loadAreaField(site, task, from, to);
+        suggested = _findAreaSafeSlot(rows: later.rows, task: task, periods: periods, required: need, field: field);
       } on Object catch (e) {
         suggestionError = e.toString();
       }
@@ -404,9 +427,128 @@ class AppState extends ChangeNotifier {
       snapshot,
       assignedJobId: assignedJobId,
       warning: warning,
+      region: region,
       suggestedSlot: suggested,
       suggestionError: suggestionError,
     );
+  }
+
+  /// Regional checks already done, so checking the same task again does not
+  /// download the area again. The forecast is fixed (CLAUDE.md §5).
+  final Map<String, RegionCheck> _regionCache = {};
+  final Map<String, Future<RegionField>> _regionFieldCache = {};
+
+  bool _hasNearbyLimits(TaskRule task) => task.organiserRule.limits.any(
+        (l) => isUpstreamVariable(l.sourceVariable) || isIcingVariable(l.sourceVariable),
+      );
+
+  /// Loads regional forecast data for candidate slots, without the warning
+  /// margins or lead-time cutoff used by [_regionCheck].
+  Future<RegionField?> _loadAreaField(Site site, TaskRule task, DateTime from, DateTime to) async {
+    if (!_hasNearbyLimits(task)) return null;
+    if (cache.syntheticFor(site.id) != null) {
+      throw StateError('Nearby weather is not included in the synthetic forecast.');
+    }
+    if (!useWeatherApi) {
+      throw StateError('Nearby weather checks require the weather API to be enabled.');
+    }
+    if (phoneDataOff) throw const NoDataSignal();
+
+    final key = '${site.id}|${task.id}|${from.millisecondsSinceEpoch}|${to.millisecondsSinceEpoch}';
+    var pending = _regionFieldCache[key];
+    if (pending == null) {
+      pending = loadRegionField(
+        site: site,
+        limits: task.organiserRule.limits,
+        from: from,
+        to: to,
+      );
+      _regionFieldCache[key] = pending;
+    }
+    try {
+      final field = await pending;
+      if (field.problems.isNotEmpty) throw StateError(field.problems.join(' '));
+      return field;
+    } on Object {
+      if (identical(_regionFieldCache[key], pending)) _regionFieldCache.remove(key);
+      rethrow;
+    }
+  }
+
+  List<TimeSlot> _technicianOperationPeriods(Site site, List<DateTime> days) => [
+        for (final day in days)
+          TimeSlot(siteTimeToUtc(day, _searchFrom), siteTimeToUtc(day, _searchUntil)),
+      ];
+
+  TimeSlot? _findAreaSafeSlot({
+    required List<WeatherRow> rows,
+    required TaskRule task,
+    required List<TimeSlot> periods,
+    required Duration required,
+    RegionField? field,
+  }) {
+    final okTimes = suitableStepTimes(rows, task.organiserRule);
+    for (final period in periods) {
+      final slot = field == null
+          ? earliestSlot(
+              okTimes: okTimes,
+              from: period.start,
+              to: period.end,
+              required: required,
+            )
+          : earliestSlotClearAround(
+              okTimes: okTimes,
+              field: field,
+              from: period.start,
+              to: period.end,
+              required: required,
+            );
+      if (slot != null) return slot;
+    }
+    return null;
+  }
+
+  /// The weather around [site] over the yellow warning's hours: from
+  /// [yellowWarningMargin] before [plannedStart] to the same after the
+  /// end, counting only steps [yellowWarningLeadTime] after [now].
+  Future<RegionCheck> _regionCheck(
+    Site site,
+    TaskRule task,
+    DateTime plannedStart,
+    Duration need,
+    DateTime now,
+  ) async {
+    if (cache.syntheticFor(site.id) != null) {
+      return RegionCheck.unavailable('The fake test site has no weather around it.');
+    }
+    if (!useWeatherApi) {
+      return RegionCheck.unavailable('The weather API is switched off.');
+    }
+    final from = plannedStart.subtract(yellowWarningMargin);
+    final to = plannedStart.add(need).add(yellowWarningMargin);
+    final earliest = now.toUtc().add(yellowWarningLeadTime);
+    final key = '${site.id}|${task.id}|${from.millisecondsSinceEpoch}|${to.millisecondsSinceEpoch}|'
+        '${earliest.millisecondsSinceEpoch}';
+    final cached = _regionCache[key];
+    if (cached != null) return cached;
+    final result = await checkRegion(
+      site: site,
+      limits: task.organiserRule.limits,
+      from: from,
+      to: to,
+      earliest: earliest,
+      taskFrom: plannedStart,
+      taskTo: plannedStart.add(need),
+    );
+    for (final r in result.requests) {
+      debugPrint('[nearby weather] $r');
+    }
+    // Keep only complete results; a failed download is tried again next time.
+    if (result.problems.isEmpty) {
+      if (_regionCache.length >= 16) _regionCache.remove(_regionCache.keys.first);
+      _regionCache[key] = result;
+    }
+    return result;
   }
 
   /// The forecast for [plannedStart, periodEnd], widened by the yellow-warning
@@ -442,7 +584,7 @@ class AppState extends ChangeNotifier {
       ..day = siteDay(slot.start)
       ..startMinutes = siteMinutes(slot.start);
     notifyListeners();
-    return checkTechnicianForm();
+    return checkTechnicianForm(regional: true);
   }
 
   /// Working hours the next-safe-day search looks in (local time). The
@@ -459,24 +601,18 @@ class AppState extends ChangeNotifier {
     final need = task.window ?? const Duration(hours: 8);
     final days = [for (final d in pickerDays(site)) if (d.isAfter(form.day)) d];
     if (days.isEmpty) return null;
+    final periods = _technicianOperationPeriods(site, days);
+    final from = periods.first.start;
+    final to = periods.last.end;
     final snapshot = await loadForecast(
       site: site,
-      from: siteTimeToUtc(days.first, _searchFrom),
-      to: siteTimeToUtc(days.last, _searchUntil),
+      from: from,
+      to: to,
       variables: rules.variables,
       cache: cache,
     );
-    final ok = suitableStepTimes(snapshot.rows, task.organiserRule);
-    for (final day in days) {
-      final slot = earliestSlot(
-        okTimes: ok,
-        from: siteTimeToUtc(day, _searchFrom),
-        to: siteTimeToUtc(day, _searchUntil),
-        required: need,
-      );
-      if (slot != null) return slot;
-    }
-    return null;
+    final field = await _loadAreaField(site, task, from, to);
+    return _findAreaSafeSlot(rows: snapshot.rows, task: task, periods: periods, required: need, field: field);
   }
 
   /// The site manager from setup (name, or a fallback label).
@@ -500,12 +636,14 @@ class AppState extends ChangeNotifier {
     return text;
   }
 
-  /// Checks the Plan form for the technician. Needs a task.
-  Future<CheckResult> checkTechnicianForm() => runCheck(
+  /// Checks the Plan form for the technician. Needs a task. [regional] as
+  /// in [runCheck]: off for the Plan tab's automatic check.
+  Future<CheckResult> checkTechnicianForm({bool regional = false}) => runCheck(
         site: siteById(form.siteId),
         task: planTask!,
         day: form.day,
         startMinutes: form.startMinutes,
+        regional: regional,
       );
 
   // ------------------------------------------------------------ Active task
@@ -606,14 +744,51 @@ class AppState extends ChangeNotifier {
   /// hours. Days without forecast data have no assessment.
   Future<WeekResult> checkDays(Site site, TaskRule task, DateTime from, int count) async {
     final days = [for (var i = 0; i < count; i++) from.add(Duration(days: i))];
+    final firstWork = workStart(days.first);
+    final lastWork = workEnd(days.last);
     final snapshot = await loadForecast(
       site: site,
-      from: workStart(days.first),
-      to: workEnd(days.last),
+      from: firstWork,
+      to: lastWork,
       variables: rules.variables,
       cache: cache,
     );
-    return WeekResult(site, task, [for (final d in days) DayResult(d, assessDay(snapshot, site, task, d))], snapshot);
+    final synthetic = cache.syntheticFor(site.id) != null;
+    final hasNearbyLimits = _hasNearbyLimits(task);
+    final String? regionalNote;
+    final RegionField? field;
+    if (!hasNearbyLimits) {
+      regionalNote = null;
+      field = null;
+    } else if (synthetic) {
+      regionalNote = 'Nearby weather is not included in the synthetic forecast.';
+      field = null;
+    } else if (!useWeatherApi || phoneDataOff) {
+      regionalNote = 'Nearby weather could not be checked; enable connectivity to verify the surrounding area.';
+      field = null;
+    } else {
+      regionalNote = null;
+      field = await _loadAreaField(site, task, firstWork, lastWork);
+    }
+    return WeekResult(
+      site,
+      task,
+      [
+        for (final d in days)
+          DayResult(
+            d,
+            assessDay(
+              snapshot,
+              site,
+              task,
+              d,
+              nearbyWeatherAllows: field == null ? null : (slot) => !field!.breachIn(slot),
+            ),
+          ),
+      ],
+      snapshot,
+      regionalNote: regionalNote,
+    );
   }
 
   /// Working hours on [day], 08:00 to 17:00 UTC (challenge details §3.3).
@@ -623,7 +798,13 @@ class AppState extends ChangeNotifier {
   /// One day within working hours. Go when a full window starts at the start
   /// of working hours, Delay when it starts later that day, else No-Go. A
   /// whole-period task needs the whole working period: Go or No-Go only.
-  Assessment? assessDay(ForecastSnapshot snapshot, Site site, TaskRule task, DateTime day) {
+  Assessment? assessDay(
+    ForecastSnapshot snapshot,
+    Site site,
+    TaskRule task,
+    DateTime day, {
+    bool Function(TimeSlot slot)? nearbyWeatherAllows,
+  }) {
     final start = workStart(day);
     final end = workEnd(day);
     final hasData = snapshot.rows.any((r) => !r.time.isBefore(start) && r.time.isBefore(end));
@@ -635,6 +816,7 @@ class AppState extends ChangeNotifier {
       plannedStart: start,
       required: task.window ?? end.difference(start),
       periodEnd: end,
+      slotAllowed: nearbyWeatherAllows,
     );
   }
 
@@ -772,6 +954,7 @@ class AppState extends ChangeNotifier {
       startMinutes: siteMinutes(job.start),
       required: job.needs,
       assignedJobId: job.id,
+      regional: true,
     );
   }
 
