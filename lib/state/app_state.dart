@@ -921,6 +921,28 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Testing: sets the app's "now" to [utc]; the clock runs on from there.
+  /// [siteId] also switches the Plan forms to that site. The forms move to
+  /// the next working day (today before the end of working hours), the
+  /// alarm and crews follow, and the assistant chat starts again so it does
+  /// not mix up old and new dates.
+  Future<void> setClock(DateTime utc, {String? siteId}) async {
+    clock.jumpTo(utc);
+    if (siteId != null && rules.sites.containsKey(siteId)) {
+      tech.siteId = siteId;
+      manager.siteId = siteId;
+      (await SharedPreferences.getInstance()).setString(_siteKey, siteId);
+    }
+    final site = siteById(tech.siteId);
+    final day = siteMinutes(clock.now) < workEndMinutes ? clock.today : clock.today.add(const Duration(days: 1));
+    tech.day = site.clampDay(day);
+    manager.fromDay = site.clampDay(day);
+    assistant.clear();
+    room.tick();
+    await syncAlarm();
+    notifyListeners();
+  }
+
   Future<void> setPhoneData(bool on) async {
     await room.setPhoneOnline(on);
     await syncAlarm();

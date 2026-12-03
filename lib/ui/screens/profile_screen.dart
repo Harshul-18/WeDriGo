@@ -7,6 +7,7 @@ import '../theme.dart';
 import '../widgets/basics.dart';
 import '../widgets/buttons.dart';
 import '../widgets/segmented_control.dart';
+import 'app_time_section.dart';
 import 'assistant_screen.dart';
 import 'decision_log_screen.dart';
 import '../../core/i18n.dart';
@@ -135,6 +136,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               'Only sets when the climb-down alarm rings. It never changes a Go, Delay or No-Go decision.',
             ),
             if (!widget.firstLaunch) ...[
+              const AppTimeSection(),
               const SectionHeader('Assistant'),
               InsetCard(children: [
                 ListRow(
