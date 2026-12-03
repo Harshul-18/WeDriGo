@@ -19,6 +19,7 @@ import '../data/demo_clock.dart';
 import '../data/people.dart';
 import '../data/repositories.dart';
 import '../data/server_config.dart';
+import '../l10n/tr.dart';
 
 /// How the Plan form is filled in: picking each field, or one sentence.
 /// Both edit the same [PlanForm].
@@ -157,9 +158,9 @@ class WeekResult {
     if (b == null) return null;
     final a = b.assessment!;
     if (a.decision == Decision.delay)
-      return 'No Go day; earliest day with a later start';
-    if (!a.caution && b.turn == null) return 'Earliest day with no warnings';
-    return 'Earliest Go day; every day has a warning';
+      return tr('No Go day; earliest day with a later start');
+    if (!a.caution && b.turn == null) return tr('Earliest day with no warnings');
+    return tr('Earliest Go day; every day has a warning');
   }
 }
 
@@ -229,12 +230,12 @@ class AppState extends ChangeNotifier {
     await prefs.setBool(_developerModeKey, on);
   }
 
-  /// Language for the "Why" text. The AI translates it when it is
-  /// connected; without it the text stays in English.
+  /// The app's language (all screens, texts and simulated SMS).
   AiLanguage language = AiLanguage.english;
 
   Future<void> setLanguage(AiLanguage l) async {
     language = l;
+    currentLanguage = l;
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_languageKey, l.name);
@@ -320,6 +321,7 @@ class AppState extends ChangeNotifier {
       (l) => l.name == savedLanguage,
       orElse: () => AiLanguage.english,
     );
+    currentLanguage = state.language;
     state.form = PlanForm(
       siteId: firstSite.id,
       day: today.add(const Duration(days: 1)),
@@ -751,12 +753,12 @@ class AppState extends ChangeNotifier {
     if (!_hasNearbyLimits(task)) return null;
     if (cache.syntheticFor(site.id) != null) {
       throw StateError(
-        'Nearby weather is not included in the synthetic forecast.',
+        tr('Nearby weather is not included in the synthetic forecast.'),
       );
     }
     if (!useWeatherApi) {
       throw StateError(
-        'Nearby weather checks require the weather API to be enabled.',
+        tr('Nearby weather checks require the weather API to be enabled.'),
       );
     }
     if (phoneDataOff) throw const NoDataSignal();
@@ -834,11 +836,11 @@ class AppState extends ChangeNotifier {
   ) async {
     if (cache.syntheticFor(site.id) != null) {
       return RegionCheck.unavailable(
-        'The fake test site has no weather around it.',
+        tr('The fake test site has no weather around it.'),
       );
     }
     if (!useWeatherApi) {
-      return RegionCheck.unavailable('The weather API is switched off.');
+      return RegionCheck.unavailable(tr('The weather API is switched off.'));
     }
     final from = plannedStart.subtract(yellowWarningMargin);
     final to = plannedStart.add(need).add(yellowWarningMargin);
@@ -954,21 +956,20 @@ class AppState extends ChangeNotifier {
   String get managerName {
     final p = profile;
     return p == null || p.managerName.isEmpty
-        ? 'your site manager'
+        ? tr('your site manager')
         : p.managerName;
   }
 
   /// Simulated SMS to the site manager that [a] cannot be done as planned.
   /// One SMS segment (160 characters at most).
   Future<String> tellManager(Assessment a) async {
-    final who = profile?.name ?? 'Technician';
+    final who = profile?.name ?? tr('Technician');
     final when = '${formatDay(a.plannedStart)} ${formatClock(a.plannedStart)}';
     var text =
-        'WeDriGo: $who cannot do ${a.task.label} at ${a.site.label}, $when. '
-        'No safe ${formatDuration(a.required)} window in the next 24 h.';
+        trf('WeDriGo: {0} cannot do {1} at {2}, {3}. No safe {4} window in the next 24 h.', [who, a.task.label, a.site.label, when, formatDuration(a.required)]);
     if (text.length > 160) {
       text =
-          'WeDriGo: $who cannot do ${a.task.label}, $when. No safe window in 24 h.';
+          trf('WeDriGo: {0} cannot do {1}, {2}. No safe window in 24 h.', [who, a.task.label, when]);
     }
     if (text.length > 160) text = text.substring(0, 160);
     await room.sendSms(managerName, text);
@@ -1014,7 +1015,7 @@ class AppState extends ChangeNotifier {
     if ((r.requiresPairedAssignment && jobId == null) ||
         (jobId != null && !hasTwoTechnicians(jobId))) {
       throw StateError(
-        'A second technician must be assigned before this task can start.',
+        tr('A second technician must be assigned before this task can start.'),
       );
     }
     final prefs = await SharedPreferences.getInstance();
@@ -1047,7 +1048,7 @@ class AppState extends ChangeNotifier {
       return;
     }
     final body =
-        'Be down by ${formatClock(c.phoneDownBy)}. ${c.taskLabel} at ${c.siteLabel}.';
+        trf('Be down by {0}. {1} at {2}.', [formatClock(c.phoneDownBy), c.taskLabel, c.siteLabel]);
     if (c.alertConfirmedAt != null) {
       await alarm.cancel();
       await alarm.scheduleReminder(
@@ -1164,10 +1165,10 @@ class AppState extends ChangeNotifier {
       field = null;
     } else if (synthetic) {
       regionalNote =
-          'Nearby weather is not included in the synthetic forecast.';
+          tr('Nearby weather is not included in the synthetic forecast.');
       field = null;
     } else if (!useWeatherApi || phoneDataOff) {
-      regionalNote = 'Nearby weather could not be checked; enable connectivity to verify the surrounding area.';
+      regionalNote = tr('Nearby weather could not be checked; enable connectivity to verify the surrounding area.');
       field = null;
     } else {
       regionalNote = null;
@@ -1254,13 +1255,13 @@ class AppState extends ChangeNotifier {
           j.assignee == person &&
           j.status != AssignedStatus.done &&
           TimeSlot(j.start, j.end).overlaps(slot)) {
-        return 'Busy until ${formatClock(j.end)}';
+        return trf('Busy until {0}', [formatClock(j.end)]);
       }
     }
     for (final c in room.active) {
       if (c.technician == person &&
           TimeSlot(c.workStart, c.mustBeDownBy).overlaps(slot)) {
-        return 'Busy until ${formatClock(c.mustBeDownBy)}';
+        return trf('Busy until {0}', [formatClock(c.mustBeDownBy)]);
       }
     }
     return null;
@@ -1275,12 +1276,12 @@ class AppState extends ChangeNotifier {
   }) async {
     final names = people.toSet().toList();
     if (names.length < minTeamSize) {
-      throw ArgumentError('Choose at least two technicians.');
+      throw ArgumentError(tr('Choose at least two technicians.'));
     }
     final slot = a.workSlot!;
     for (final person in names) {
       if (busyReason(person, slot) case final busy?) {
-        throw StateError('$person is not available: $busy.');
+        throw StateError(trf('{0} is not available: {1}.', [person, busy]));
       }
     }
 
@@ -1295,10 +1296,10 @@ class AppState extends ChangeNotifier {
         siteId: a.site.id,
         siteLabel: a.site.label,
         taskId: a.task.id,
-        taskLabel: a.task.label,
+        taskLabel: a.task.labelEn,
         start: slot.start,
         end: slot.end,
-        from: '${profile?.name ?? 'Your'}, site manager',
+        from: trf('{0}, site manager', [profile?.name ?? tr('Your')]),
         assignedAt: clock.now,
         simulated: simulated,
       );
@@ -1323,7 +1324,7 @@ class AppState extends ChangeNotifier {
     Iterable<String> people,
   ) async {
     final original = _assignedById(jobId);
-    if (original == null) throw StateError('This job is no longer available.');
+    if (original == null) throw StateError(tr('This job is no longer available.'));
     final team = teamFor(original);
     final existing = {
       for (final j in team)
@@ -1332,13 +1333,13 @@ class AppState extends ChangeNotifier {
     final names = people.toSet();
     if (names.isEmpty || names.any(existing.contains)) {
       throw ArgumentError(
-        'Choose a technician who is not already on this job.',
+        tr('Choose a technician who is not already on this job.'),
       );
     }
     final slot = TimeSlot(original.start, original.end);
     for (final person in names) {
       if (busyReason(person, slot) case final busy?) {
-        throw StateError('$person is not available: $busy.');
+        throw StateError(trf('{0} is not available: {1}.', [person, busy]));
       }
     }
 
@@ -1353,7 +1354,7 @@ class AppState extends ChangeNotifier {
         siteId: original.siteId,
         siteLabel: original.siteLabel,
         taskId: original.taskId,
-        taskLabel: original.taskLabel,
+        taskLabel: original.taskLabelEn,
         start: original.start,
         end: original.end,
         from: original.from,
@@ -1421,7 +1422,7 @@ class AppState extends ChangeNotifier {
         siteId: a.site.id,
         siteLabel: a.site.label,
         taskId: a.task.id,
-        taskLabel: a.task.label,
+        taskLabel: a.task.labelEn,
         day: day,
         sentAt: clock.now,
       ),
@@ -1463,10 +1464,10 @@ class AppState extends ChangeNotifier {
       siteId: a.site.id,
       siteLabel: a.site.label,
       taskId: a.task.id,
-      taskLabel: a.task.label,
+      taskLabel: a.task.labelEn,
       start: slot.start,
       end: slot.end,
-      from: 'You',
+      from: tr('You'),
       assignedAt: clock.now,
       status: AssignedStatus.planned,
     );
@@ -1489,13 +1490,13 @@ class AppState extends ChangeNotifier {
         .where((j) => j.status != AssignedStatus.done)
         .toList();
     if (team.any((j) => j.id != job.id && j.assignee == assignee)) {
-      throw StateError('$assignee is already assigned to this team.');
+      throw StateError(trf('{0} is already assigned to this team.', [assignee]));
     }
     for (final member in team) {
       final person = member.id == job.id ? assignee : member.assignee;
       if (busyReason(person, slot, exceptTeamId: teamKeyOf(job))
           case final busy?) {
-        throw StateError('$person is not available: $busy.');
+        throw StateError(trf('{0} is not available: {1}.', [person, busy]));
       }
     }
     final before = [...team];
@@ -1511,7 +1512,7 @@ class AppState extends ChangeNotifier {
         siteId: member.siteId,
         siteLabel: member.siteLabel,
         taskId: member.taskId,
-        taskLabel: member.taskLabel,
+        taskLabel: member.taskLabelEn,
         start: slot.start,
         end: slot.end,
         from: member.from,
@@ -1561,8 +1562,7 @@ class AppState extends ChangeNotifier {
       if (team.length >= minTeamSize &&
           stay.isNotEmpty &&
           stay.length < minTeamSize) {
-        return '${stay.join(' and ')} would be left alone. '
-            'Keep at least $minTeamSize together, or unassign them too.';
+        return trf('{0} would be left alone. Keep at least {1} together, or unassign them too.', [stay.join(tr(' and ')), minTeamSize]);
       }
     }
     return null;
@@ -1575,7 +1575,7 @@ class AppState extends ChangeNotifier {
       for (final j in assigned)
         if (leavingIds.contains(j.id)) j,
     ];
-    if (removed.isEmpty) throw ArgumentError('Choose who to unassign.');
+    if (removed.isEmpty) throw ArgumentError(tr('Choose who to unassign.'));
     if (unassignProblem(leavingIds) case final problem?) {
       throw ArgumentError(problem);
     }
@@ -1773,8 +1773,7 @@ class AppState extends ChangeNotifier {
       taskFor: (c) => rules.tasks[c.taskId],
     );
     await syncAlarm();
-    return 'Synthetic storm from ${formatClock(stormFrom)}. '
-        '${result.worse} of ${result.checked} active task(s) affected.';
+    return trf('Synthetic storm from {0}. {1} of {2} active task(s) affected.', [formatClock(stormFrom), result.worse, result.checked]);
   }
 
   /// Example jobs for My jobs and the Technicians tab, labelled as simulated.
@@ -1809,11 +1808,11 @@ class AppState extends ChangeNotifier {
         siteId: site.id,
         siteLabel: site.label,
         taskId: task.id,
-        taskLabel: task.label,
+        taskLabel: task.labelEn,
         start: start,
         end: start.add(task.window ?? length),
         from:
-            '${p.managerName.isEmpty ? demoManagers.first.name : p.managerName}, site manager',
+            trf('{0}, site manager', [p.managerName.isEmpty ? demoManagers.first.name : p.managerName]),
         assignedAt: siteTimeToUtc(today, 7 * 60 + 40),
         status: status,
         doneAt: doneAt,

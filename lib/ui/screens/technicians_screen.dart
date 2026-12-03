@@ -11,6 +11,7 @@ import 'demo_panel.dart';
 import '../widgets/basics.dart';
 import '../widgets/buttons.dart';
 import 'active_task_screen.dart' show callNumber;
+import '../../l10n/tr.dart';
 
 /// The manager's view of their technicians: who is on site, planned work,
 /// and escalations when a technician does not confirm an alert.
@@ -19,10 +20,10 @@ class TechniciansScreen extends StatelessWidget {
 
   static (Color, String) _status(TechnicianStatus s) => switch (s) {
         TechnicianStatus.ok => (AppColors.go, 'OK'),
-        TechnicianStatus.climbingDown => (AppColors.delay, 'Climbing down'),
-        TechnicianStatus.noReply => (AppColors.noGo, 'No reply'),
-        TechnicianStatus.overdue => (AppColors.noGo, 'Overdue'),
-        TechnicianStatus.done => (AppColors.grey, 'Done'),
+        TechnicianStatus.climbingDown => (AppColors.delay, tr('Climbing down')),
+        TechnicianStatus.noReply => (AppColors.noGo, tr('No reply')),
+        TechnicianStatus.overdue => (AppColors.noGo, tr('Overdue')),
+        TechnicianStatus.done => (AppColors.grey, tr('Done')),
       };
 
   @override
@@ -48,20 +49,20 @@ class TechniciansScreen extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(AppSizes.page, 16, AppSizes.page, 24),
           children: [
-            LargeTitle('Technicians', subtitle: '${app.siteById(app.form.siteId).label} · Today', onLongPress: () => showDemoPanel(context)),
+            LargeTitle(tr('Technicians'), subtitle: trf('{0} · Today', [app.siteById(app.form.siteId).label]), onLongPress: () => showDemoPanel(context)),
             const SizedBox(height: 12),
             if (attention.isNotEmpty)
               _EscalationCard(checkIn: attention.first, now: now)
             else
               StatusCard(
                 dot: AppColors.go,
-                title: 'All technicians OK',
+                title: tr('All technicians OK'),
                 detail: lastCheck == null
-                    ? 'Nobody is on site.'
-                    : 'Forecast checked at ${formatClock(lastCheck)}. Nothing affects anyone on site.',
+                    ? tr('Nobody is on site.')
+                    : trf('Forecast checked at {0}. Nothing affects anyone on site.', [formatClock(lastCheck)]),
               ),
             if (onSite.isNotEmpty) ...[
-              const SectionHeader('On site now'),
+              SectionHeader(tr('On site now')),
               InsetCard(children: [
                 for (final c in onSite)
                   () {
@@ -70,15 +71,14 @@ class TechniciansScreen extends StatelessWidget {
                       leading: StatusDot(color),
                       title: c.technician,
                       titleStyle: AppText.headline,
-                      detail: '${c.taskLabel} · down by ${formatClock(c.mustBeDownBy)}'
-                          '${c.simulated ? ' · simulated' : ''}',
+                      detail: trf('{0} · down by {1}{2}', [c.taskLabel, formatClock(c.mustBeDownBy), c.simulated ? tr(' · simulated') : '']),
                       trailing: Text(label, style: AppText.headline.copyWith(color: color)),
                     );
                   }(),
               ]),
             ],
             if (planned.isNotEmpty) ...[
-              const SectionHeader('Planned'),
+              SectionHeader(tr('Planned')),
               InsetCard(children: [
                 for (final j in planned)
                   ListRow(
@@ -87,32 +87,31 @@ class TechniciansScreen extends StatelessWidget {
                     titleStyle: AppText.headline,
                     detail: '${j.taskLabel} · ${formatDay(j.start)} ${formatSlot(j.start, j.end)}'
                         '${j.simulated ? ' · simulated' : ''}',
-                    trailing: Text('Planned', style: AppText.headline.copyWith(color: AppColors.accent)),
+                    trailing: Text(tr('Planned'), style: AppText.headline.copyWith(color: AppColors.accent)),
                   ),
               ]),
             ],
             if (checkedOut.isNotEmpty) ...[
-              const SectionHeader('Checked out'),
+              SectionHeader(tr('Checked out')),
               InsetCard(children: [
                 for (final c in checkedOut)
                   ListRow(
                     leading: const StatusDot(AppColors.grey),
                     title: c.technician,
                     titleStyle: AppText.headline,
-                    detail: '${c.taskLabel} · out at ${formatClock(c.checkedOutAt!)}${c.simulated ? ' · simulated' : ''}',
-                    trailing: Text('Done', style: AppText.headline.copyWith(color: AppColors.grey)),
+                    detail: trf('{0} · out at {1}{2}', [c.taskLabel, formatClock(c.checkedOutAt!), c.simulated ? tr(' · simulated') : '']),
+                    trailing: Text(tr('Done'), style: AppText.headline.copyWith(color: AppColors.grey)),
                   ),
               ]),
             ],
-            const SectionFooter(
-              'Push and SMS are simulated in this demo. '
-              'SMS goes out only when a phone has had no data for 30 minutes or the climb-down is close.',
+            SectionFooter(
+              tr('Push and SMS are simulated in this demo. SMS goes out only when a phone has had no data for 30 minutes or the climb-down is close.'),
             ),
             const SizedBox(height: 4),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Text(
-                '${room.pushCount} push · ${room.smsCount} SMS · SMS cost \$${room.smsCostUsd.toStringAsFixed(2)} (simulated)',
+                trf('{0} push · {1} SMS · SMS cost \${2} (simulated)', [room.pushCount, room.smsCount, room.smsCostUsd.toStringAsFixed(2)]),
                 style: AppText.footnote,
               ),
             ),
@@ -134,11 +133,10 @@ class _EscalationCard extends StatelessWidget {
     final app = context.read<AppState>();
     final c = checkIn;
     final overdue = c.statusAt(now) == TechnicianStatus.overdue;
-    final sentBy = c.smsSentAt != null ? 'sent by SMS at ${formatClock(c.smsSentAt!)}' : 'sent at ${formatClock(c.alertSince!)}';
+    final sentBy = c.smsSentAt != null ? trf('sent by SMS at {0}', [formatClock(c.smsSentAt!)]) : trf('sent at {0}', [formatClock(c.alertSince!)]);
     final detail = overdue
-        ? 'Not checked out ${overdueGrace.inMinutes} min after "be down by" ${formatClock(c.mustBeDownBy)}.'
-        : 'Alert $sentBy. No OK after ${replyTimeout.inMinutes} minutes.'
-            '${c.offlineSince != null ? ' Their phone has had no data since ${formatClock(c.offlineSince!)}.' : ''}';
+        ? trf('Not checked out {0} min after "be down by" {1}.', [overdueGrace.inMinutes, formatClock(c.mustBeDownBy)])
+        : trf('Alert {0}. No OK after {1} minutes.{2}', [sentBy, replyTimeout.inMinutes, c.offlineSince != null ? trf(' Their phone has had no data since {0}.', [formatClock(c.offlineSince!)]) : '']);
     final phone = demoPhoneOf(c.technician) ?? (c.technician == app.phoneTechnician ? app.technicianProfile.phone : '');
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 12),
@@ -146,7 +144,7 @@ class _EscalationCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(overdue ? '${c.technician} is overdue' : 'No reply from ${c.technician}',
+          Text(overdue ? trf('{0} is overdue', [c.technician]) : trf('No reply from {0}', [c.technician]),
               style: AppText.title3.copyWith(color: Colors.white)),
           const SizedBox(height: 6),
           Text(detail, style: AppText.callout.copyWith(color: Colors.white)),
@@ -158,19 +156,19 @@ class _EscalationCard extends StatelessWidget {
               borderRadius: BorderRadius.circular(AppSizes.buttonRadius),
               onTap: () => showMessage(
                 context,
-                'Site radio',
-                'Use your site radio, channel 3. An app can\'t operate the radio.',
+                tr('Site radio'),
+                tr('Use your site radio, channel 3. An app can\'t operate the radio.'),
               ),
               child: SizedBox(
                 height: AppSizes.buttonHeight,
                 child: Center(
-                  child: Text('Call on site radio, channel 3', style: AppText.headline.copyWith(color: AppColors.noGo)),
+                  child: Text(tr('Call on site radio, channel 3'), style: AppText.headline.copyWith(color: AppColors.noGo)),
                 ),
               ),
             ),
           ),
           PillButton(
-            'Call ${c.technician}',
+            trf('Call {0}', [c.technician]),
             style: PillStyle.plain,
             color: Colors.white,
             onPressed: phone.isEmpty ? null : () => callNumber(context, phone),

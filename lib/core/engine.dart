@@ -1,6 +1,7 @@
 import 'format.dart';
 import 'rules.dart';
 import 'weather.dart';
+import '../l10n/tr.dart';
 
 enum Decision {
   go('Go'),
@@ -632,7 +633,7 @@ Assessment assessWithSafety({
     }
     if (descent > Duration.zero &&
         run(task.organiserRule, descent).decision.stricterThan(organiser)) {
-      reasons.add('${formatDuration(descent)} to get down');
+      reasons.add(trf('{0} to get down', [formatDuration(descent)]));
     }
     if (reasons.isEmpty) {
       // Only the two checks together tighten it: name both.
@@ -640,7 +641,7 @@ Assessment assessWithSafety({
         final gust = task.limits.firstWhere((l) => l.extra);
         reasons.add('${gust.label.toLowerCase()} ${gust.limitText}');
       }
-      if (descent > Duration.zero) reasons.add('${formatDuration(descent)} to get down');
+      if (descent > Duration.zero) reasons.add(trf('{0} to get down', [formatDuration(descent)]));
     }
   }
   return Assessment(

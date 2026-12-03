@@ -13,6 +13,7 @@ import '../widgets/notice_card.dart';
 import '../widgets/task_style.dart';
 import 'assign_sheet.dart';
 import 'result_screen.dart';
+import '../../l10n/tr.dart';
 
 /// Days the schedule shows, from today.
 const int scheduleDays = 7;
@@ -94,7 +95,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
           result: CheckResult(d!.assessment!, week.snapshot),
           forManager: true,
           turn: d.turn,
-          backLabel: 'Schedule',
+          backLabel: tr('Schedule'),
         ),
       ),
     );
@@ -125,17 +126,17 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
 
     final task = app.rules.tasks[job.taskId];
     if (task == null)
-      return say('Cannot move: ${job.taskLabel} is not a known task.');
+      return say(trf('Cannot move: {0} is not a known task.', [job.taskLabel]));
     final WeekResult week;
     try {
       week = await app.checkDays(app.siteById(job.siteId), task, day, 1);
     } on Object {
-      return say('Cannot move: no forecast for ${formatDate(day)}.');
+      return say(trf('Cannot move: no forecast for {0}.', [formatDate(day)]));
     }
     if (!mounted) return;
     final a = week.days.firstOrNull?.assessment;
     if (a == null)
-      return say('Cannot move: no forecast for ${formatDate(day)}.');
+      return say(trf('Cannot move: no forecast for {0}.', [formatDate(day)]));
 
     TimeSlot? slot;
     // Same time of day, if every limit holds then.
@@ -156,7 +157,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     slot ??= a.workSlot;
     if (slot == null)
       return say(
-        '${job.taskLabel} does not fit on ${formatDate(day)}: ${dayReason(a)}',
+        trf('{0} does not fit on {1}: {2}', [job.taskLabel, formatDate(day), dayReason(a)]),
       );
     for (final member
         in app.teamFor(job).where((j) => j.status != AssignedStatus.done)) {
@@ -164,23 +165,23 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
       if (app.busyReason(assignedTo, slot, exceptTeamId: app.teamKeyOf(job))
           case final busy?) {
         return say(
-          '${assignedTo.split(' ').first} is not free on ${formatDate(day)}: ${busy.toLowerCase()}.',
+          trf('{0} is not free on {1}: {2}.', [assignedTo.split(' ').first, formatDate(day), inSentence(busy)]),
         );
       }
     }
     if (app.busyReason(person, slot, exceptTeamId: app.teamKeyOf(job))
         case final busy?) {
       return say(
-        '${person.split(' ').first} is not free on ${formatDate(day)}: ${busy.toLowerCase()}.',
+        trf('{0} is not free on {1}: {2}.', [person.split(' ').first, formatDate(day), inSentence(busy)]),
       );
     }
     final before = await app.moveJob(job, assignee: person, slot: slot);
     if (!mounted) return;
     setState(() => _day = day);
     say(
-      'Moved ${job.taskLabel} to ${person.split(' ').first}, ${formatDate(day)} ${formatSlot(slot.start, slot.end)}.',
+      trf('Moved {0} to {1}, {2} {3}.', [job.taskLabel, person.split(' ').first, formatDate(day), formatSlot(slot.start, slot.end)]),
       action: SnackBarAction(
-        label: 'Undo',
+        label: tr('Undo'),
         textColor: Colors.white,
         onPressed: () => app.replaceTeam(before),
       ),
@@ -195,8 +196,8 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     showToast(
       context,
       added == 0
-          ? 'No day with suitable weather for the example jobs.'
-          : 'Added $added example jobs.',
+          ? tr('No day with suitable weather for the example jobs.')
+          : trf('Added {0} example jobs.', [added]),
     );
   }
 
@@ -244,7 +245,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                 24,
               ),
               children: [
-                Text('Next $scheduleDays days', style: AppText.title2),
+                Text(trf('Next {0} days', [scheduleDays]), style: AppText.title2),
                 Text(site.label, style: AppText.subhead),
                 const SizedBox(height: 12),
                 _TaskFilter(
@@ -258,12 +259,10 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                   NoticeCard(
                     key: ValueKey('second-technician-${app.teamKeyOf(j)}'),
                     staffing: true,
-                    title: '${j.assignee} needs a second technician',
+                    title: trf('{0} needs a second technician', [j.assignee]),
                     detail:
-                        '${j.taskLabel} · ${formatDate(j.start)} · '
-                        '${formatSlot(j.start, j.end)}. '
-                        'Add a teammate before work starts.',
-                    actionLabel: 'Add another technician',
+                        trf('{0} · {1} · {2}. Add a teammate before work starts.', [j.taskLabel, formatDate(j.start), formatSlot(j.start, j.end)]),
+                    actionLabel: tr('Add another technician'),
                     onAction: () =>
                         showAssignSheet(context, null, existingJob: j),
                   ),
@@ -283,8 +282,8 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                   onMove: (job, person, day) => _move(app, job, person, day),
                 ),
                 const SizedBox(height: 6),
-                const Text(
-                  'Drag a job to another day or technician to move it.',
+                Text(
+                  tr('Drag a job to another day or technician to move it.'),
                   style: AppText.caption,
                 ),
                 if (!weekJobs.any((j) => j.simulated)) ...[
@@ -299,7 +298,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                     ),
                     onPressed: _seeding ? null : () => _seed(app),
                     icon: const Icon(Icons.auto_awesome_outlined),
-                    label: const Text('Add an example week'),
+                    label: Text(tr('Add an example week')),
                   ),
                 ],
                 if (selectedDay != null) ...[
@@ -367,7 +366,7 @@ class _TaskFilter extends StatelessWidget {
     return DropdownMenu<String>(
       key: const ValueKey('schedule-task'),
       initialSelection: selected ?? _all,
-      label: const Text('Show when a task fits'),
+      label: Text(tr('Show when a task fits')),
       expandedInsets: EdgeInsets.zero,
       textStyle: AppText.body,
       leadingIcon: current == null
@@ -377,7 +376,7 @@ class _TaskFilter extends StatelessWidget {
               child: _badge(TaskStyle.of(current.id, current.label)),
             ),
       dropdownMenuEntries: [
-        const DropdownMenuEntry(value: _all, label: 'All jobs'),
+        DropdownMenuEntry(value: _all, label: tr('All jobs')),
         for (final t in tasks)
           DropdownMenuEntry(
             value: t.id,
@@ -549,7 +548,7 @@ class _Grid extends StatelessWidget {
                 SizedBox(
                   width: _nameWidth,
                   child: Text(
-                    'Weather\n${TaskStyle.of(t.id, t.label).code}',
+                    trf('Weather\n{0}', [TaskStyle.of(t.id, t.label).code]),
                     style: AppText.footnote.copyWith(
                       color: AppColors.text,
                       fontWeight: FontWeight.w600,
@@ -720,10 +719,10 @@ class _DayDetail extends StatelessWidget {
     final slot = a.workSlot;
     return switch (a.decision) {
       Decision.go =>
-        'Fits ${formatSlot(slot!.start, slot.end)}${a.caution ? ', close to a limit' : ''}',
+        trf('Fits {0}{1}', [formatSlot(slot!.start, slot.end), a.caution ? tr(', close to a limit') : '']),
       Decision.delay =>
-        'Fits ${formatSlot(slot!.start, slot.end)}, later start',
-      Decision.noGo => 'Does not fit: ${dayReason(a)}',
+        trf('Fits {0}, later start', [formatSlot(slot!.start, slot.end)]),
+      Decision.noGo => trf('Does not fit: {0}', [dayReason(a)]),
     };
   }
 
@@ -780,7 +779,7 @@ class _DayDetail extends StatelessWidget {
                       children: [
                         Text(t.label, style: AppText.headline),
                         Text(
-                          a == null ? 'No forecast for this day' : _why(a),
+                          a == null ? tr('No forecast for this day') : _why(a),
                           style: AppText.subhead.copyWith(
                             color: AppColors.text,
                           ),
@@ -799,7 +798,7 @@ class _DayDetail extends StatelessWidget {
                           ),
                           onPressed: () =>
                               showAssignSheet(context, a, anchor: anchor),
-                          child: const Text('Assign'),
+                          child: Text(tr('Assign')),
                         ),
                       ),
                     ),
@@ -809,9 +808,9 @@ class _DayDetail extends StatelessWidget {
             ),
           ),
         if (jobs.isEmpty)
-          const Padding(
+          Padding(
             padding: EdgeInsets.fromLTRB(16, 10, 16, 14),
-            child: Text('No jobs this day.', style: AppText.body),
+            child: Text(tr('No jobs this day.'), style: AppText.body),
           ),
         for (final j in jobs)
           () {

@@ -16,6 +16,7 @@ import 'plan_parts.dart' show PlanTopBar;
 import 'settings_screen.dart' show SettingsScreen;
 import 'setup_screen.dart';
 import 'technicians_screen.dart';
+import '../../l10n/tr.dart';
 
 /// Picks the first screen: setup on first launch, the active task
 /// while one runs (also after a restart), otherwise the tabs for the role.
@@ -110,27 +111,27 @@ class _HomeTabsState extends State<HomeTabs> {
             TabItem(
               Icons.calendar_today_outlined,
               Icons.calendar_today,
-              'Plan',
+              tr('Plan'),
               // Requests from technicians wait on the manager's Plan tab.
               badge: manager ? app.myWeekRequests.length : 0,
             ),
             if (manager)
-              const TabItem(
+              TabItem(
                 Icons.view_week_outlined,
                 Icons.view_week,
-                'Schedule',
+                tr('Schedule'),
               ),
             manager
                 ? TabItem(
                     Icons.groups_outlined,
                     Icons.groups,
-                    'Technicians',
+                    tr('Technicians'),
                     badge: app.room.needAttention.length,
                   )
                 : TabItem(
                     Icons.work_outline,
                     Icons.work,
-                    'My jobs',
+                    tr('My jobs'),
                     badge: app.newJobCount,
                   ),
           ],
@@ -193,14 +194,14 @@ class DeveloperRoleBar extends StatelessWidget {
           ),
           child: Row(
             children: [
-              const Text('Dev', style: AppText.footnote),
+              Text(tr('Dev'), style: AppText.footnote),
               const SizedBox(width: 10),
               Expanded(
                 child: SegmentedControl<Role>(
                   key: const ValueKey('developer-role-bar'),
                   values: const [Role.manager, Role.technician],
                   label: (r) =>
-                      r == Role.manager ? 'Site manager' : 'Technician',
+                      r == Role.manager ? tr('Site manager') : tr('Technician'),
                   selected: app.role,
                   onChanged: (r) async {
                     if (r == app.role) return;

@@ -10,6 +10,7 @@ import '../../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/basics.dart';
 import '../widgets/task_style.dart';
+import '../../l10n/tr.dart';
 
 /// Everyone in the demo: the site managers with their sites, and the
 /// technicians with what they do today and next. Opened from the ⋮ menu.
@@ -35,9 +36,9 @@ class PeopleScreen extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(AppSizes.page, 8, AppSizes.page, 24),
           children: [
-            const BackLink('Back'),
-            const LargeTitle('People'),
-            SectionHeader('Site managers · ${managers.length}'),
+            BackLink(tr('Back')),
+            LargeTitle(tr('People')),
+            SectionHeader(trf('Site managers · {0}', [managers.length])),
             InsetCard(children: [
               for (final m in managers)
                 _PersonRow(
@@ -46,7 +47,7 @@ class PeopleScreen extends StatelessWidget {
                   line: '${app.siteById(m.siteId).label.split(' (').first} · ${m.phone}',
                 ),
             ]),
-            SectionHeader('Technicians · ${technicians.length}'),
+            SectionHeader(trf('Technicians · {0}', [technicians.length])),
             InsetCard(children: [
               for (final t in technicians) _TechnicianRow(person: t, you: t.name == me?.name),
             ]),
@@ -94,12 +95,12 @@ class _TechnicianRow extends StatelessWidget {
                 : _TechState.free;
     final String line;
     if (active != null) {
-      line = '${active.taskLabel} · down by ${formatClock(active.mustBeDownBy)}';
+      line = trf('{0} · down by {1}', [active.taskLabel, formatClock(active.mustBeDownBy)]);
     } else if (upcoming.isNotEmpty) {
       final j = upcoming.first;
-      line = 'Next: ${j.taskLabel}, ${formatRelativeDay(siteDay(j.start), today)} ${formatClock(j.start)}';
+      line = trf('Next: {0}, {1} {2}', [j.taskLabel, formatRelativeDay(siteDay(j.start), today), formatClock(j.start)]);
     } else {
-      line = 'No jobs planned';
+      line = tr('No jobs planned');
     }
     return _PersonRow(
       name: person.name,
@@ -138,13 +139,13 @@ class _PersonRow extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(children: [
-                    Flexible(child: Text(you ? '$name (you)' : name, style: AppText.headline)),
+                    Flexible(child: Text(you ? trf('{0} (you)', [name]) : name, style: AppText.headline)),
                     if (badge != null) ...[
                       const SizedBox(width: 8),
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                         decoration: BoxDecoration(color: badge!.color, borderRadius: BorderRadius.circular(6)),
-                        child: Text(badge!.label,
+                        child: Text(tr(badge!.label),
                             style: AppText.footnote.copyWith(color: AppColors.text, fontWeight: FontWeight.w600)),
                       ),
                     ],

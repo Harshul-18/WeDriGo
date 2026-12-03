@@ -12,6 +12,7 @@ import '../widgets/buttons.dart';
 import '../platform/save_file.dart';
 import 'plan_screen.dart' show needsText;
 import 'result_screen.dart';
+import '../../l10n/tr.dart';
 
 /// The technician's jobs: new ones from the manager, upcoming, done.
 class MyJobsScreen extends StatefulWidget {
@@ -31,7 +32,7 @@ class _MyJobsScreenState extends State<MyJobsScreen> {
       if (!mounted) return;
       Navigator.of(context).push(
         MaterialPageRoute(
-          builder: (_) => ResultScreen(result: result, backLabel: 'My jobs'),
+          builder: (_) => ResultScreen(result: result, backLabel: tr('My jobs')),
         ),
       );
       if (!app.hasTwoTechnicians(job.id)) {
@@ -44,7 +45,7 @@ class _MyJobsScreenState extends State<MyJobsScreen> {
       }
     } catch (e) {
       if (mounted)
-        showMessage(context, 'Could not check', describeCheckError(e));
+        showMessage(context, tr('Could not check'), describeCheckError(e));
     } finally {
       if (mounted) setState(() => _checking = null);
     }
@@ -68,10 +69,10 @@ class _MyJobsScreenState extends State<MyJobsScreen> {
             location: j.siteLabel,
             geo: (lat: site.lat, lon: site.lon),
             description: [
-              'Work slot: ${formatDayTime(j.start)}–${formatClock(j.end)} (local time at the site)',
-              'From: ${j.from}',
-              if (team.isNotEmpty) 'With: ${team.join(', ')}',
-              'Check the job in WeDriGo before you start: the forecast can change.',
+              trf('Work slot: {0}–{1} (local time at the site)', [formatDayTime(j.start), formatClock(j.end)]),
+              trf('From: {0}', [j.from]),
+              if (team.isNotEmpty) trf('With: {0}', [team.join(', ')]),
+              tr('Check the job in WeDriGo before you start: the forecast can change.'),
             ].join('\n'),
           );
         }(),
@@ -85,14 +86,14 @@ class _MyJobsScreenState extends State<MyJobsScreen> {
     showToast(
       context,
       ok
-          ? 'Calendar file saved with ${events.length} job${events.length == 1 ? '' : 's'}.'
-          : 'Could not save the calendar file.',
+          ? (events.length == 1 ? tr('Calendar file saved with 1 job.') : trf('Calendar file saved with {0} jobs.', [events.length]))
+          : tr('Could not save the calendar file.'),
     );
   }
 
   String _dayText(DateTime day, DateTime today) => day == today
-      ? 'Today'
-      : (day.difference(today).inDays == 1 ? 'Tomorrow' : formatDateLong(day));
+      ? tr('Today')
+      : (day.difference(today).inDays == 1 ? tr('Tomorrow') : formatDateLong(day));
 
   @override
   Widget build(BuildContext context) {
@@ -126,19 +127,19 @@ class _MyJobsScreenState extends State<MyJobsScreen> {
           ),
           children: [
             LargeTitle(
-              'My jobs',
+              tr('My jobs'),
               subtitle: '${app.profile?.name ?? ''}, $site',
               onLongPress: () => showDemoPanel(context),
             ),
             if (jobs.isEmpty && ownDone.isEmpty) ...[
               const SizedBox(height: 24),
-              const Text(
-                'No jobs yet. Jobs your site manager assigns to you appear here.',
+              Text(
+                tr('No jobs yet. Jobs your site manager assigns to you appear here.'),
                 style: AppText.subhead,
               ),
             ],
             if (newJobs.isNotEmpty) ...[
-              const SectionHeader('New from your manager'),
+              SectionHeader(tr('New from your manager')),
               for (final j in newJobs) ...[
                 _NewJobCard(
                   job: j,
@@ -150,7 +151,7 @@ class _MyJobsScreenState extends State<MyJobsScreen> {
               ],
             ],
             if (upcoming.isNotEmpty) ...[
-              const SectionHeader('Upcoming'),
+              SectionHeader(tr('Upcoming')),
               InsetCard(
                 children: [
                   for (final j in upcoming)
@@ -159,10 +160,9 @@ class _MyJobsScreenState extends State<MyJobsScreen> {
                       title: j.taskLabel,
                       titleStyle: AppText.headline,
                       detail:
-                          '${_dayText(siteDay(j.start), today)}, from ${formatClock(j.start)}'
-                          '${j.simulated ? ' · simulated' : ''}',
+                          trf('{0}, from {1}{2}', [_dayText(siteDay(j.start), today), formatClock(j.start), j.simulated ? tr(' · simulated') : '']),
                       trailing: Text(
-                        'Planned',
+                        tr('Planned'),
                         style: AppText.headline.copyWith(
                           color: AppColors.accent,
                         ),
@@ -174,7 +174,7 @@ class _MyJobsScreenState extends State<MyJobsScreen> {
               ),
             ],
             if (done.isNotEmpty || ownDone.isNotEmpty) ...[
-              const SectionHeader('Done'),
+              SectionHeader(tr('Done')),
               InsetCard(
                 children: [
                   for (final c in ownDone)
@@ -183,9 +183,9 @@ class _MyJobsScreenState extends State<MyJobsScreen> {
                       title: c.taskLabel,
                       titleStyle: AppText.headline,
                       detail:
-                          '${_dayText(siteDay(c.checkedOutAt!), today)}, down safely at ${formatClock(c.checkedOutAt!)}',
+                          trf('{0}, down safely at {1}', [_dayText(siteDay(c.checkedOutAt!), today), formatClock(c.checkedOutAt!)]),
                       trailing: Text(
-                        'Done',
+                        tr('Done'),
                         style: AppText.headline.copyWith(color: AppColors.grey),
                       ),
                     ),
@@ -195,23 +195,22 @@ class _MyJobsScreenState extends State<MyJobsScreen> {
                       title: j.taskLabel,
                       titleStyle: AppText.headline,
                       detail:
-                          '${_dayText(siteDay(j.doneAt ?? j.end), today)}, down safely at '
-                          '${formatClock(j.doneAt ?? j.end)}${j.simulated ? ' · simulated' : ''}',
+                          trf('{0}, down safely at {1}{2}', [_dayText(siteDay(j.doneAt ?? j.end), today), formatClock(j.doneAt ?? j.end), j.simulated ? tr(' · simulated') : '']),
                       trailing: Text(
-                        'Done',
+                        tr('Done'),
                         style: AppText.headline.copyWith(color: AppColors.grey),
                       ),
                     ),
                 ],
               ),
             ],
-            const SectionFooter(
-              'Each job is checked against the latest forecast before you start.',
+            SectionFooter(
+              tr('Each job is checked against the latest forecast before you start.'),
             ),
             if (newJobs.isNotEmpty || upcoming.isNotEmpty) ...[
               const SizedBox(height: 16),
               PillButton(
-                'Add all jobs to calendar',
+                tr('Add all jobs to calendar'),
                 key: const ValueKey('export-all-jobs'),
                 style: PillStyle.tinted,
                 onPressed: () => _exportAll(app, [...newJobs, ...upcoming]),
@@ -272,18 +271,18 @@ class _SecondTechnicianDialogState extends State<_SecondTechnicianDialog> {
       size: 32,
     ),
     title: Text(
-      'A second technician is needed',
+      tr('A second technician is needed'),
       style: AppText.headline.copyWith(color: AppColors.staffingText),
     ),
-    content: const Text(
-      'Your manager needs to assign another technician to this job before you can start.',
+    content: Text(
+      tr('Your manager needs to assign another technician to this job before you can start.'),
       style: AppText.body,
     ),
     actions: [
       TextButton(
         onPressed: () => Navigator.of(context).pop(),
         child: Text(
-          'Continue',
+          tr('Continue'),
           style: AppText.headline.copyWith(color: AppColors.accent),
         ),
       ),
@@ -325,8 +324,8 @@ class _NewJobCard extends StatelessWidget {
                   color: AppColors.accent,
                   borderRadius: BorderRadius.circular(6),
                 ),
-                child: const Text(
-                  'New',
+                child: Text(
+                  tr('New'),
                   style: TextStyle(
                     fontFamily: 'Inter',
                     fontSize: 13,
@@ -338,7 +337,7 @@ class _NewJobCard extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'From ${job.from}, ${formatClock(job.assignedAt)}${job.simulated ? ' · simulated' : ''}',
+                  trf('From {0}, {1}{2}', [job.from, formatClock(job.assignedAt), job.simulated ? tr(' · simulated') : '']),
                   style: AppText.footnote,
                 ),
               ),
@@ -348,14 +347,14 @@ class _NewJobCard extends StatelessWidget {
           Text(job.taskLabel, style: AppText.title2),
           const SizedBox(height: 4),
           Text(
-            '$day, ${formatClock(job.start)} to ${formatClock(job.end)}',
+            trf('{0}, {1} to {2}', [day, formatClock(job.start), formatClock(job.end)]),
             style: AppText.body,
           ),
           const SizedBox(height: 2),
           Text(task == null ? '' : needsText(task), style: AppText.subhead),
           const SizedBox(height: 14),
           PillButton(
-            'Check this job',
+            tr('Check this job'),
             style: PillStyle.tinted,
             busy: busy,
             onPressed: onCheck,

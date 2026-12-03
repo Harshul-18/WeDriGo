@@ -14,6 +14,7 @@ import 'demo_panel.dart';
 import '../widgets/basics.dart';
 import '../widgets/buttons.dart';
 import 'sms_screens.dart';
+import '../../l10n/tr.dart';
 
 /// Opens the phone's dialer with [number].
 Future<void> callNumber(BuildContext context, String number) async {
@@ -26,7 +27,7 @@ Future<void> callNumber(BuildContext context, String number) async {
   } on Object {
     ok = false;
   }
-  if (!ok && context.mounted) showToast(context, 'No phone app here. Call $number');
+  if (!ok && context.mounted) showToast(context, trf('No phone app here. Call {0}', [number]));
 }
 
 /// The task in progress, full screen, without the tab bar. The app reopens
@@ -100,65 +101,64 @@ class _ActiveTaskScreenState extends State<ActiveTaskScreen> {
 
     final cards = <Widget>[
       if (c.backOnlineAt != null && !offline) ...[
-        StatusCard(dot: AppColors.go, title: 'Back online', detail: 'Forecast updated at ${formatClock(c.forecastCheckedAt)}.'),
+        StatusCard(dot: AppColors.go, title: tr('Back online'), detail: trf('Forecast updated at {0}.', [formatClock(c.forecastCheckedAt)])),
         if (c.smsSentAt != null)
           StatusCard(
             dot: AppColors.delay,
-            title: '1 alert came by SMS at ${formatClock(c.smsSentAt!)}',
-            detail: '${c.smsText} ${c.smsRepliedAt != null ? 'You replied OK.' : 'Not answered yet.'}',
+            title: trf('1 alert came by SMS at {0}', [formatClock(c.smsSentAt!)]),
+            detail: '${c.smsText} ${c.smsRepliedAt != null ? tr('You replied OK.') : tr('Not answered yet.')}',
           ),
       ],
       _Countdown(checkIn: c, now: now, urgent: urgent),
       if (ringing)
         c.alarmRung && c.alertText!.startsWith('Climb-down')
-            ? const StatusCard(dot: AppColors.accent, title: 'Climb-down alarm', detail: 'Rings and vibrates until you confirm.')
+            ? StatusCard(dot: AppColors.accent, title: tr('Climb-down alarm'), detail: tr('Rings and vibrates until you confirm.'))
             : StatusCard(
                 dot: AppColors.delay,
-                title: offline ? 'Alert came by SMS' : 'Supervisor informed',
-                detail: offline ? 'Reply OK to the SMS, or confirm here.' : 'The control room sees the new alert.',
+                title: offline ? tr('Alert came by SMS') : tr('Supervisor informed'),
+                detail: offline ? tr('Reply OK to the SMS, or confirm here.') : tr('The control room sees the new alert.'),
               )
       else if (confirmed)
         StatusCard(
           dot: AppColors.delay,
-          title: 'Climbing down',
-          detail: 'Supervisor informed (simulated). Reminder at '
-              '${formatClock(c.phoneDownBy.subtract(const Duration(minutes: 5)))}.',
+          title: tr('Climbing down'),
+          detail: trf('Supervisor informed (simulated). Reminder at {0}.', [formatClock(c.phoneDownBy.subtract(const Duration(minutes: 5)))]),
         )
       else if (offline) ...[
         StatusCard(
           dot: AppColors.delay,
-          title: 'Forecast is ${formatDuration(now.difference(c.forecastCheckedAt))} old',
-          detail: 'Saved at ${formatClock(c.forecastCheckedAt)}. The climb-down alarm still works offline.',
+          title: trf('Forecast is {0} old', [formatDuration(now.difference(c.forecastCheckedAt))]),
+          detail: trf('Saved at {0}. The climb-down alarm still works offline.', [formatClock(c.forecastCheckedAt)]),
         ),
         StatusCard(
           dot: AppColors.accent,
-          title: 'Climb-down alarm at ${formatClock(c.climbDownAt)}',
-          detail: 'Set on this phone. Works without signal.',
+          title: trf('Climb-down alarm at {0}', [formatClock(c.climbDownAt)]),
+          detail: tr('Set on this phone. Works without signal.'),
         ),
       ] else ...[
         StatusCard(
           dot: AppColors.go,
-          title: 'Conditions still OK',
-          detail: 'Forecast checked at ${formatClock(c.forecastCheckedAt)}. You get an alert if it changes.',
+          title: tr('Conditions still OK'),
+          detail: trf('Forecast checked at {0}. You get an alert if it changes.', [formatClock(c.forecastCheckedAt)]),
         ),
         StatusCard(
           dot: AppColors.accent,
-          title: 'Climb-down alarm at ${formatClock(c.climbDownAt)}',
-          detail: 'Rings and vibrates until you confirm.',
+          title: trf('Climb-down alarm at {0}', [formatClock(c.climbDownAt)]),
+          detail: tr('Rings and vibrates until you confirm.'),
         ),
       ],
       if (c.escalated && ringing)
-        const StatusCard(
+        StatusCard(
           dot: AppColors.noGo,
-          title: 'Supervisor alerted',
-          detail: 'No confirmation within 5 minutes. Expect a call on the site radio.',
+          title: tr('Supervisor alerted'),
+          detail: tr('No confirmation within 5 minutes. Expect a call on the site radio.'),
         ),
     ];
 
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) showToast(context, 'Finish the task first: tap "I\'m down safely".');
+        if (!didPop) showToast(context, tr('Finish the task first: tap "I\'m down safely".'));
       },
       child: Stack(
         children: [
@@ -171,14 +171,14 @@ class _ActiveTaskScreenState extends State<ActiveTaskScreen> {
                     child: ListView(
                       padding: const EdgeInsets.fromLTRB(AppSizes.page, 8, AppSizes.page, 16),
                       children: [
-                        LargeTitle('Active task', subtitle: '${c.taskLabel} · ${c.siteLabel}', onLongPress: () => showDemoPanel(context)),
+                        LargeTitle(tr('Active task'), subtitle: '${c.taskLabel} · ${c.siteLabel}', onLongPress: () => showDemoPanel(context)),
                         const SizedBox(height: 12),
                         if (ringing) ...[_AlertBanner(text: c.alertText ?? ''), const SizedBox(height: 12)],
                         if (offline) ...[
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                             decoration: BoxDecoration(color: AppColors.fill, borderRadius: BorderRadius.circular(12)),
-                            child: Text('No data signal · alerts come by SMS',
+                            child: Text(tr('No data signal · alerts come by SMS'),
                                 style: AppText.subhead.copyWith(color: AppColors.text, fontWeight: FontWeight.w600)),
                           ),
                           const SizedBox(height: 12),
@@ -192,13 +192,13 @@ class _ActiveTaskScreenState extends State<ActiveTaskScreen> {
                     child: Column(
                       children: [
                         if (ringing) ...[
-                          PillButton('OK, climbing down', color: AppColors.noGo, onPressed: app.confirmAlert),
+                          PillButton(tr('OK, climbing down'), color: AppColors.noGo, onPressed: app.confirmAlert),
                           const SizedBox(height: 6),
-                          const Text('Hands busy? Hold a volume button.', style: AppText.footnote),
+                          Text(tr('Hands busy? Hold a volume button.'), style: AppText.footnote),
                         ] else
-                          PillButton("I'm down safely", onPressed: app.finishTask),
+                          PillButton(tr('I\'m down safely'), onPressed: app.finishTask),
                         PillButton(
-                          app.profile!.managerName.isEmpty ? 'Call supervisor' : 'Call ${app.profile!.managerName}',
+                          app.profile!.managerName.isEmpty ? tr('Call supervisor') : trf('Call {0}', [app.profile!.managerName]),
                           style: PillStyle.plain,
                           onPressed: app.profile!.managerPhone.isEmpty
                               ? null
@@ -233,7 +233,7 @@ class _AlertBanner extends StatelessWidget {
             Row(children: [
               const Icon(Icons.warning_rounded, color: Colors.white, size: 28),
               const SizedBox(width: 8),
-              Expanded(child: Text('Start climbing down now', style: AppText.title3.copyWith(color: Colors.white))),
+              Expanded(child: Text(tr('Start climbing down now'), style: AppText.title3.copyWith(color: Colors.white))),
             ]),
             const SizedBox(height: 6),
             Text(text, style: AppText.callout.copyWith(color: Colors.white)),
@@ -257,7 +257,7 @@ class _Countdown extends StatelessWidget {
     final total = c.phoneDownBy.difference(c.workStart).inSeconds;
     final done = total <= 0 ? 1.0 : (now.difference(c.workStart).inSeconds / total).clamp(0.0, 1.0);
     final color = urgent ? AppColors.noGo : AppColors.go;
-    final big = left.isNegative ? '${formatDuration(-left)} late' : formatDuration(Duration(minutes: left.inMinutes));
+    final big = left.isNegative ? trf('{0} late', [formatDuration(-left)]) : formatDuration(Duration(minutes: left.inMinutes));
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
       decoration: BoxDecoration(color: AppColors.card, borderRadius: BorderRadius.circular(AppSizes.cardRadius)),
@@ -271,8 +271,8 @@ class _Countdown extends StatelessWidget {
           ),
           Text(
             left.isNegative
-                ? 'past "be down by"'
-                : (urgent ? 'until you must be down' : 'left in your safe window'),
+                ? tr('past "be down by"')
+                : (urgent ? tr('until you must be down') : tr('left in your safe window')),
             style: AppText.subhead,
           ),
           const SizedBox(height: 10),
@@ -282,8 +282,8 @@ class _Countdown extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           Row(children: [
-            Expanded(child: Text('Started ${formatClock(c.workStart)}', style: AppText.subhead)),
-            Text('Be down by ${formatClock(c.phoneDownBy)}', style: AppText.headline),
+            Expanded(child: Text(trf('Started {0}', [formatClock(c.workStart)]), style: AppText.subhead)),
+            Text(trf('Be down by {0}', [formatClock(c.phoneDownBy)]), style: AppText.headline),
           ]),
         ],
       ),
@@ -304,8 +304,8 @@ class TaskFinishedScreen extends StatelessWidget {
     final out = c.checkedOutAt!;
     final margin = c.mustBeDownBy.difference(out);
     final marginText = margin.isNegative
-        ? '${formatDuration(-margin)} after "be down by"'
-        : '${formatDuration(Duration(minutes: margin.inMinutes))} before the window closed';
+        ? trf('{0} after "be down by"', [formatDuration(-margin)])
+        : trf('{0} before the window closed', [formatDuration(Duration(minutes: margin.inMinutes))]);
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -318,7 +318,7 @@ class TaskFinishedScreen extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                LargeTitle('Task finished', subtitle: '${c.taskLabel} · ${c.siteLabel}', onLongPress: () => showDemoPanel(context)),
+                LargeTitle(tr('Task finished'), subtitle: '${c.taskLabel} · ${c.siteLabel}', onLongPress: () => showDemoPanel(context)),
                 const SizedBox(height: 12),
                 Container(
                   padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 20),
@@ -331,7 +331,7 @@ class TaskFinishedScreen extends StatelessWidget {
                       child: const Icon(Icons.check, color: Colors.white, size: 40),
                     ),
                     const SizedBox(height: 12),
-                    const Text('Down safely', style: AppText.title2),
+                    Text(tr('Down safely'), style: AppText.title2),
                     const SizedBox(height: 4),
                     Text('${formatClock(out)} · $marginText', style: AppText.subhead, textAlign: TextAlign.center),
                   ]),
@@ -339,13 +339,13 @@ class TaskFinishedScreen extends StatelessWidget {
                 const SizedBox(height: 12),
                 StatusCard(
                   dot: AppColors.go,
-                  title: app.room.phoneOnline ? 'Control room updated' : 'Check-out saved',
+                  title: app.room.phoneOnline ? tr('Control room updated') : tr('Check-out saved'),
                   detail: app.room.phoneOnline
-                      ? 'Your check-out is logged with the forecast you used.'
-                      : 'It reaches the control room when the phone has data.',
+                      ? tr('Your check-out is logged with the forecast you used.')
+                      : tr('It reaches the control room when the phone has data.'),
                 ),
                 const Spacer(),
-                PillButton('Back to plan', onPressed: app.closeFinished),
+                PillButton(tr('Back to plan'), onPressed: app.closeFinished),
               ],
             ),
           ),

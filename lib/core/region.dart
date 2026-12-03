@@ -28,6 +28,7 @@ import 'package:http/http.dart' as http;
 import 'engine.dart';
 import 'rules.dart';
 import 'weather.dart';
+import '../l10n/tr.dart';
 
 const double upstreamLengthKm = 50;
 const double upstreamHalfWidthKm = 25;
@@ -122,7 +123,7 @@ double _round5(double v) => (v * 1e5).roundToDouble() / 1e5;
 /// "west", "north-east", ... for a bearing in degrees.
 String compassName(double bearing) {
   const names = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
-  return names[((bearing % 360) / 45).round() % 8];
+  return tr(names[((bearing % 360) / 45).round() % 8]);
 }
 
 /// Points in the upstream box, [divisions] steps along and across it.
@@ -447,7 +448,7 @@ class RegionCheck {
   RegionCheck.unavailable(String reason) : this(problems: [reason]);
 
   /// "Nearby weather not fully checked: ...", or null.
-  String? get problemText => problems.isEmpty ? null : 'Nearby weather not fully checked: ${problems.join(' ')}';
+  String? get problemText => problems.isEmpty ? null : trf('Nearby weather not fully checked: {0}', [problems.join(' ')]);
 }
 
 /// Checks the weather around [site] for the yellow warning: the same hours
@@ -495,8 +496,7 @@ Future<RegionCheck> checkRegion({
       budget: budget,
     );
     if (plan == null) {
-      problems.add('The area $label is too large to download within '
-          '${budget.maxBytes ~/ 1000000} MB.');
+      problems.add(trf('The area {0} is too large to download within {1} MB.', [label, budget.maxBytes ~/ 1000000]));
       return;
     }
     try {
@@ -518,7 +518,7 @@ Future<RegionCheck> checkRegion({
         took: got.took,
       ));
       if (got.points.isEmpty) {
-        problems.add('The forecast API has no data $label.');
+        problems.add(trf('The forecast API has no data {0}.', [label]));
         return;
       }
       final wanted = {for (final l in areaLimits) l.variable};
@@ -536,7 +536,7 @@ Future<RegionCheck> checkRegion({
       );
       if (w != null) warnings.add(w);
     } on Object catch (e) {
-      problems.add('Could not load the weather $label ($e).');
+      problems.add(trf('Could not load the weather {0} ({1}).', [label, e]));
     }
   }
 
@@ -555,18 +555,18 @@ Future<RegionCheck> checkRegion({
       );
       if (got.points.isNotEmpty) flow = meanFlow(got.points.first.rows);
     } on Object catch (e) {
-      problems.add('Could not load the wind direction ($e).');
+      problems.add(trf('Could not load the wind direction ({0}).', [e]));
       return;
     }
     if (flow == null) {
-      problems.add('The forecast API has no wind direction for the site.');
+      problems.add(tr('The forecast API has no wind direction for the site.'));
       return;
     }
     if (flow.speed < calmFlowSpeed) {
       calm = true;
       await run(
         area: RegionArea.upstream,
-        label: 'within ${icingRadiusKm.round()} km (calm, no clear wind direction)',
+        label: trf('within {0} km (calm, no clear wind direction)', [icingRadiusKm.round()]),
         areaLimits: upstreamLimits,
         pointsFor: (d) => circlePoints(center, icingRadiusKm, d),
         extentKm: 2 * icingRadiusKm,
@@ -576,7 +576,7 @@ Future<RegionCheck> checkRegion({
     flowFrom = flow.from;
     await run(
       area: RegionArea.upstream,
-      label: 'upstream (${compassName(flow.from)})',
+      label: trf('upstream ({0})', [compassName(flow.from)]),
       areaLimits: upstreamLimits,
       pointsFor: (d) => upstreamBox(center, flow!.from, d),
       extentKm: math.max(upstreamLengthKm, 2 * upstreamHalfWidthKm),
@@ -587,7 +587,7 @@ Future<RegionCheck> checkRegion({
     if (icingLimits.isEmpty) return;
     await run(
       area: RegionArea.aroundForIcing,
-      label: 'within ${icingRadiusKm.round()} km for icing',
+      label: trf('within {0} km for icing', [icingRadiusKm.round()]),
       areaLimits: icingLimits,
       pointsFor: (d) => circlePoints(center, icingRadiusKm, d),
       extentKm: 2 * icingRadiusKm,
@@ -738,7 +738,7 @@ Future<RegionField> loadRegionField({
       budget: budget,
     );
     if (plan == null) {
-      problems.add('The area $label is too large to download within ${budget.maxBytes ~/ 1000000} MB.');
+      problems.add(trf('The area {0} is too large to download within {1} MB.', [label, budget.maxBytes ~/ 1000000]));
       return const {};
     }
     try {
@@ -759,7 +759,7 @@ Future<RegionField> loadRegionField({
         requests: got.requests,
         took: got.took,
       ));
-      if (got.points.isEmpty) problems.add('The forecast API has no data $label.');
+      if (got.points.isEmpty) problems.add(trf('The forecast API has no data {0}.', [label]));
       final wanted = {for (final l in areaLimits) l.variable};
       return {
         for (final p in got.points)
@@ -775,7 +775,7 @@ Future<RegionField> loadRegionField({
           ],
       };
     } on Object catch (e) {
-      problems.add('Could not load the weather $label ($e).');
+      problems.add(trf('Could not load the weather {0} ({1}).', [label, e]));
       return const {};
     }
   }
@@ -791,19 +791,19 @@ Future<RegionField> loadRegionField({
         client: client,
       );
       if (got.points.isEmpty) {
-        problems.add('The forecast API has no wind direction for the site.');
+        problems.add(tr('The forecast API has no wind direction for the site.'));
         return const {};
       }
       return {for (final r in got.points.first.rows) r.time.millisecondsSinceEpoch: r};
     } on Object catch (e) {
-      problems.add('Could not load the wind direction ($e).');
+      problems.add(trf('Could not load the wind direction ({0}).', [e]));
       return const {};
     }
   }
 
   final results = await Future.wait<Object>([
-    area('within ${fieldRadiusKm.round()} km for gusts, rain and lightning', upstreamLimits, fieldRadiusKm),
-    area('within ${icingRadiusKm.round()} km for icing', icingLimits, icingRadiusKm),
+    area(trf('within {0} km for gusts, rain and lightning', [fieldRadiusKm.round()]), upstreamLimits, fieldRadiusKm),
+    area(trf('within {0} km for icing', [icingRadiusKm.round()]), icingLimits, icingRadiusKm),
     flow(),
   ]);
   final upstream = results[0] as Map<GeoPoint, List<int>>;

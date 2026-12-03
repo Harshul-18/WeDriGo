@@ -6,6 +6,8 @@ import 'package:provider/provider.dart';
 import 'state/app_state.dart';
 import 'ui/screens/root_screen.dart';
 import 'ui/theme.dart';
+import 'l10n/tr.dart';
+import 'ai/assistant.dart' show AiLanguage;
 
 /// The app's navigator, so the developer bar (above it) can go back to the
 /// first screen when it switches role.
@@ -44,7 +46,7 @@ class _WeDriGoAppState extends State<WeDriGoApp> {
                   child: snapshot.hasError
                       ? Padding(
                           padding: const EdgeInsets.all(24),
-                          child: Text('Could not load the rule files: ${snapshot.error}', style: AppText.body),
+                          child: Text(trf('Could not load the rule files: {0}', [snapshot.error]), style: AppText.body),
                         )
                       : const CircularProgressIndicator(),
                 ),
@@ -53,7 +55,11 @@ class _WeDriGoAppState extends State<WeDriGoApp> {
           }
           return ChangeNotifierProvider.value(
             value: state,
-            child: MaterialApp(
+            // A new language rebuilds every screen in it.
+            child: Selector<AppState, AiLanguage>(
+              selector: (_, a) => a.language,
+              builder: (_, language, _) => MaterialApp(
+              key: ValueKey(language),
               title: 'WeDriGo',
               debugShowCheckedModeBanner: false,
               theme: buildTheme(),
@@ -61,6 +67,7 @@ class _WeDriGoAppState extends State<WeDriGoApp> {
               // In developer mode the role bar sits above every screen.
               builder: (context, child) => DeveloperFrame(child: child!),
               home: const RootScreen(),
+            ),
             ),
           );
         },

@@ -6,6 +6,7 @@ import '../../data/control_room.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/basics.dart';
+import '../../l10n/tr.dart';
 
 /// A simulated SMS on the lock screen. No real SMS is sent in this demo.
 class LockScreenSms extends StatelessWidget {
@@ -55,7 +56,7 @@ class LockScreenSms extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Row(children: [
-                              const Expanded(child: Text('WeDriGo Alerts', style: AppText.headline)),
+                              Expanded(child: Text(tr('WeDriGo Alerts'), style: AppText.headline)),
                               Text('now', style: AppText.footnote),
                             ]),
                             const SizedBox(height: 2),
@@ -68,7 +69,7 @@ class LockScreenSms extends StatelessWidget {
                 ),
               ),
               const Spacer(),
-              const Text('Simulated SMS · tap the message to reply',
+              Text(tr('Simulated SMS · tap the message to reply'),
                   style: TextStyle(fontFamily: 'Inter', fontSize: 14, color: Colors.white70)),
               const SizedBox(height: 8),
             ],
@@ -98,7 +99,7 @@ class _SmsThreadScreenState extends State<SmsThreadScreen> {
 
   Future<void> _send(AppState app) async {
     if (_reply.text.trim().toUpperCase() != 'OK') {
-      showToast(context, 'Reply OK to confirm you are climbing down.');
+      showToast(context, tr('Reply OK to confirm you are climbing down.'));
       return;
     }
     await app.replySmsOk();
@@ -113,7 +114,7 @@ class _SmsThreadScreenState extends State<SmsThreadScreen> {
       if (c == null && x.smsSentAt != null && !x.simulated) c = x;
     }
     if (c == null || c.smsSentAt == null) {
-      return const Scaffold(body: SafeArea(child: BackLink('Back')));
+      return Scaffold(body: SafeArea(child: BackLink(tr('Back'))));
     }
     final replied = c.smsRepliedAt != null;
     return Scaffold(
@@ -125,7 +126,7 @@ class _SmsThreadScreenState extends State<SmsThreadScreen> {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: AppSizes.page),
               child: Row(children: [
-                const BackLink('Back'),
+                BackLink(tr('Back')),
                 const Spacer(),
                 Column(children: [
                   const CircleAvatar(
@@ -134,7 +135,7 @@ class _SmsThreadScreenState extends State<SmsThreadScreen> {
                     child: Text('W', style: TextStyle(fontFamily: 'Inter', fontSize: 22, color: Colors.white)),
                   ),
                   const SizedBox(height: 4),
-                  Text('WeDriGo Alerts', style: AppText.footnote.copyWith(color: AppColors.text)),
+                  Text(tr('WeDriGo Alerts'), style: AppText.footnote.copyWith(color: AppColors.text)),
                 ]),
                 const Spacer(),
                 const SizedBox(width: 60),
@@ -144,14 +145,14 @@ class _SmsThreadScreenState extends State<SmsThreadScreen> {
               child: ListView(
                 padding: const EdgeInsets.all(AppSizes.page),
                 children: [
-                  Text('Simulated SMS · Today ${formatClock(c.smsSentAt!)}',
+                  Text(trf('Simulated SMS · Today {0}', [formatClock(c.smsSentAt!)]),
                       textAlign: TextAlign.center, style: AppText.caption),
                   const SizedBox(height: 8),
-                  _Bubble('WeDriGo: ${c.smsText}', incoming: true),
+                  _Bubble(trf('WeDriGo: {0}', [c.smsText]), incoming: true),
                   if (replied) ...[
                     const _Bubble('OK', incoming: false),
-                    const Align(alignment: Alignment.centerRight, child: Text('Delivered', style: AppText.caption)),
-                    const _Bubble('Thanks. Your supervisor has been told you are climbing down.', incoming: true),
+                    Align(alignment: Alignment.centerRight, child: Text(tr('Delivered'), style: AppText.caption)),
+                    _Bubble(tr('Thanks. Your supervisor has been told you are climbing down.'), incoming: true),
                   ],
                 ],
               ),
@@ -166,7 +167,7 @@ class _SmsThreadScreenState extends State<SmsThreadScreen> {
                     style: AppText.body,
                     onSubmitted: (_) => _send(app),
                     decoration: InputDecoration(
-                      hintText: 'Text Message',
+                      hintText: tr('Text Message'),
                       isDense: true,
                       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                       border: OutlineInputBorder(

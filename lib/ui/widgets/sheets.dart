@@ -4,6 +4,7 @@ import '../../core/format.dart';
 import '../theme.dart';
 import 'basics.dart';
 import 'buttons.dart';
+import '../../l10n/tr.dart';
 
 /// Opens a bottom sheet in the app's style (grey, rounded top, grabber).
 /// The Android back button and gesture close it.
@@ -13,7 +14,7 @@ Future<T?> showAppSheet<T>(BuildContext context, WidgetBuilder builder, {bool ta
       useRootNavigator: true,
       isScrollControlled: true,
       backgroundColor: AppColors.background,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(AppSizes.cardRadius))),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(AppSizes.cardRadius))),
       builder: (context) => SafeArea(
         top: false,
         child: Padding(
@@ -23,7 +24,7 @@ Future<T?> showAppSheet<T>(BuildContext context, WidgetBuilder builder, {bool ta
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const SizedBox(height: 8),
+                SizedBox(height: 8),
                 Container(
                   width: 36,
                   height: 5,
@@ -45,25 +46,25 @@ class SheetHeader extends StatelessWidget {
   final String? actionLabel;
   final VoidCallback? onAction;
 
-  const SheetHeader(this.title, {super.key, this.actionLabel, this.onAction});
+  SheetHeader(this.title, {super.key, this.actionLabel, this.onAction});
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+        padding: EdgeInsets.fromLTRB(16, 8, 16, 8),
         child: Row(
           children: [
             Expanded(
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: TextLink('Cancel', style: AppText.body, onTap: () => Navigator.of(context).pop()),
+                child: TextLink(tr('Cancel'), style: AppText.body, onTap: () => Navigator.of(context).pop()),
               ),
             ),
-            Text(title, style: AppText.headline),
+            Text(tr(title), style: AppText.headline),
             Expanded(
               child: Align(
                 alignment: Alignment.centerRight,
                 child: actionLabel == null
-                    ? const SizedBox()
+                    ? SizedBox()
                     : TextLink(actionLabel!, style: AppText.headline, onTap: onAction),
               ),
             ),
@@ -85,10 +86,10 @@ Future<DateTime?> pickDay(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const SheetHeader('Day'),
+          SheetHeader(tr('Day')),
           Flexible(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+              padding: EdgeInsets.fromLTRB(16, 8, 16, 24),
               child: InsetCard(children: [
                 for (final d in days)
                   ListRow(
@@ -114,8 +115,8 @@ Future<int?> pickTime(BuildContext context, {required int selected, String title
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SheetHeader(title, actionLabel: 'Done', onAction: () => Navigator.of(context).pop(current * 10)),
-        const Text('Local time', textAlign: TextAlign.center, style: AppText.footnote),
+        SheetHeader(title, actionLabel: tr('Done'), onAction: () => Navigator.of(context).pop(current * 10)),
+        Text(tr('Local time'), textAlign: TextAlign.center, style: AppText.footnote),
         SizedBox(
           height: 220,
           child: ListWheelScrollView.useDelegate(

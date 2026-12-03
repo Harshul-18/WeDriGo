@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../theme.dart';
 import 'buttons.dart';
+import '../../l10n/tr.dart';
 
 /// A manager notice: a bordered card with an icon and title, one line of
 /// detail and an action button. Above the Plan form (requests, a missing
@@ -74,7 +75,7 @@ class NoticeCard extends StatelessWidget {
                     foregroundColor: AppColors.secondary,
                     textStyle: AppText.headline,
                   ),
-                  child: const Text('Dismiss'),
+                  child: Text(tr('Dismiss')),
                 ),
               ],
             ],
