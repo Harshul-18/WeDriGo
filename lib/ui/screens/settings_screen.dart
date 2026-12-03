@@ -52,6 +52,15 @@ class SettingsScreen extends StatelessWidget {
             const SectionHeader('Debug'),
             InsetCard(children: [
               ListRow(
+                title: 'Developer mode',
+                detail: 'A bar at the top switches between site manager and technician.',
+                trailing: Switch.adaptive(
+                  key: const ValueKey('developer-mode'),
+                  value: app.developerMode,
+                  onChanged: app.setDeveloperMode,
+                ),
+              ),
+              ListRow(
                 title: 'Switch to ${other.label.toLowerCase()} view',
                 chevron: true,
                 onTap: () async {

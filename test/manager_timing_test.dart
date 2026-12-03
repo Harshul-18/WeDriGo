@@ -102,7 +102,7 @@ void main() {
       expect(a.buffer!.slot.start, _at(7));
       expect(a.buffer!.breach!.time, _at(10));
       // Texts show site time (UTC+1 in January): variable, value, limit, time.
-      expect(whyText(a), startsWith('At 11:00, wind gusts is 15 m/s (limit < 12 m/s), within 4 h after'));
+      expect(whyText(a), startsWith('At 11:00, wind gusts is 15\u00A0m/\u2060s (limit <\u00A012\u00A0m/\u2060s), within 4 h after'));
       expect(dayReason(a), 'Wind gusts at 11:00, within 4 h');
     });
 

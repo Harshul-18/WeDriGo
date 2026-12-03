@@ -12,6 +12,7 @@ import 'package:wedrigo/data/repositories.dart';
 import 'package:wedrigo/main.dart';
 import 'package:wedrigo/state/app_state.dart';
 import 'package:wedrigo/ui/screens/people_screen.dart';
+import 'package:wedrigo/ui/screens/result_screen.dart';
 import 'package:wedrigo/ui/screens/schedule_screen.dart';
 
 void main() {
@@ -62,6 +63,18 @@ void main() {
     await tester.tap(find.text('${app.clock.today.add(Duration(days: firstJob.start.difference(app.clock.today).inDays)).day}').first);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('day-detail')), findsOneWidget);
+
+    // Tapping a job in the day details opens that task's day screen.
+    final job = find.byKey(ValueKey('schedule-job-${firstJob.id}'));
+    await tester.ensureVisible(job);
+    await tester.pumpAndSettle();
+    await tester.tap(job);
+    await tester.pumpAndSettle();
+    expect(find.byType(ResultScreen), findsOneWidget);
+    expect(find.textContaining(firstJob.taskLabel), findsWidgets);
+    await tester.tap(find.text('Schedule').first);
+    await tester.pumpAndSettle();
+    expect(find.byType(ResultScreen), findsNothing);
 
     // People overview from the ⋮ menu.
     await tester.tap(find.byKey(const ValueKey('more-menu')));

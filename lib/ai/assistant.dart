@@ -153,6 +153,11 @@ Future<AiText> _translate(String text, AiLanguage language) async {
   }
 }
 
+/// [text] in [language], translated by the AI. Returns the English text
+/// when the AI is not connected or the translation changed a time or a
+/// decision word.
+Future<AiText> translateText(String text, AiLanguage language) => _translate(text, language);
+
 /// AI rewrite of the rule-based reason. Falls back to the rule text when
 /// the AI is unavailable, the reply states a different decision, or it
 /// names a time or day that is not in the facts.
@@ -223,6 +228,7 @@ final RegExp _earliestQuestion = RegExp(
 
 /// A computed answer to "can I move it to Thursday?" or "what is the
 /// earliest window?", built only from [outlook]. Null for other questions.
+/// Times are the site's local time, like everywhere else in the app.
 String? whatIfAnswer(String question, Assessment a, List<DayOutlook> outlook) {
   if (outlook.isEmpty) return null;
   final need = '${describeNeed(a)} continuous window';
@@ -238,14 +244,14 @@ String? whatIfAnswer(String question, Assessment a, List<DayOutlook> outlook) {
     final slot = day.earliest;
     if (slot == null) {
       return 'No. On ${formatDay(day.day)} there is no $need for '
-          '${a.task.label.toLowerCase()} between $from UTC and midnight.';
+          '${a.task.label.toLowerCase()} between $from and midnight.';
     }
     if (day.plannedTimeSuitable) {
-      return 'Yes. On ${formatDay(day.day)} the $need fits from $from UTC, '
+      return 'Yes. On ${formatDay(day.day)} the $need fits from $from, '
           'the planned start time: ${formatSlot(slot.start, slot.end)}. '
           'The site supervisor gives the final authorisation.';
     }
-    return 'Not at $from UTC. On ${formatDay(day.day)} the first $need is '
+    return 'Not at $from. On ${formatDay(day.day)} the first $need is '
         '${formatSlot(slot.start, slot.end)}. The site supervisor gives the final authorisation.';
   }
 
@@ -254,7 +260,7 @@ String? whatIfAnswer(String question, Assessment a, List<DayOutlook> outlook) {
       final slot = d.earliest;
       if (slot != null) {
         return 'The earliest $need for ${a.task.label.toLowerCase()} '
-            'from $from UTC is ${formatDay(d.day)}, ${formatSlot(slot.start, slot.end)}.';
+            'from $from is ${formatDay(d.day)}, ${formatSlot(slot.start, slot.end)}.';
       }
     }
     return 'There is no $need for ${a.task.label.toLowerCase()} on any day from $span.';

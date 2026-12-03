@@ -71,6 +71,81 @@ class Profile {
 enum AssignedStatus { isNew, planned, done }
 
 /// A job a site manager gave to one person ([assignee], their name).
+/// A technician's No-Go sent to their site manager: "check the week for
+/// this task and send me a job". Kept on this phone, like jobs.
+class WeekRequest {
+  final String id;
+  final String technician;
+  final String managerName;
+  final String siteId;
+  final String siteLabel;
+  final String taskId;
+  final String taskLabel;
+
+  /// The local day the technician wanted; the manager's week starts here.
+  final DateTime day;
+  final DateTime sentAt;
+
+  /// Set when the manager sends the technician a job or dismisses it.
+  DateTime? closedAt;
+
+  WeekRequest({
+    required this.id,
+    required this.technician,
+    required this.managerName,
+    required this.siteId,
+    required this.siteLabel,
+    required this.taskId,
+    required this.taskLabel,
+    required this.day,
+    required this.sentAt,
+    this.closedAt,
+  });
+
+  bool get open => closedAt == null;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'technician': technician,
+        'managerName': managerName,
+        'siteId': siteId,
+        'siteLabel': siteLabel,
+        'taskId': taskId,
+        'taskLabel': taskLabel,
+        'day': day.toIso8601String(),
+        'sentAt': sentAt.toIso8601String(),
+        'closedAt': closedAt?.toIso8601String(),
+      };
+
+  factory WeekRequest.fromJson(Map<String, dynamic> j) => WeekRequest(
+        id: j['id'] as String,
+        technician: j['technician'] as String,
+        managerName: j['managerName'] as String,
+        siteId: j['siteId'] as String,
+        siteLabel: j['siteLabel'] as String,
+        taskId: j['taskId'] as String,
+        taskLabel: j['taskLabel'] as String,
+        day: DateTime.parse(j['day'] as String).toUtc(),
+        sentAt: DateTime.parse(j['sentAt'] as String).toUtc(),
+        closedAt: j['closedAt'] == null ? null : DateTime.parse(j['closedAt'] as String).toUtc(),
+      );
+
+  static const _key = 'week_requests';
+
+  static Future<List<WeekRequest>> load() async {
+    final raw = (await SharedPreferences.getInstance()).getString(_key);
+    if (raw == null) return [];
+    try {
+      return [for (final x in jsonDecode(raw) as List<dynamic>) WeekRequest.fromJson(x as Map<String, dynamic>)];
+    } on Object {
+      return [];
+    }
+  }
+
+  static Future<void> save(List<WeekRequest> all) async =>
+      (await SharedPreferences.getInstance()).setString(_key, jsonEncode([for (final r in all) r.toJson()]));
+}
+
 class AssignedJob {
   final String id;
   final String assignee;

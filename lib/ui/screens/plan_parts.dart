@@ -7,6 +7,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../ai/assistant.dart' show AiLanguage;
+import '../../ai/groq_explanation.dart' show aiConfigured;
 import '../../ai/interfaces.dart';
 import '../../core/engine.dart';
 import 'package:flutter/semantics.dart' show OrdinalSortKey;
@@ -18,6 +20,7 @@ import '../../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/basics.dart';
 import '../widgets/segmented_control.dart';
+import '../widgets/task_style.dart';
 import 'people_screen.dart';
 import 'plan_screen.dart' show FormRow, SiteMenu;
 
@@ -171,6 +174,9 @@ class PlanTopBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final name = context.select<AppState, String>((a) => a.profile?.name ?? '');
+    // Demo controls sit in the menu only in developer mode, so the pitch
+    // shows a clean menu. A long press on the title always opens them.
+    final dev = context.select<AppState, bool>((a) => a.developerMode);
     return SafeArea(
       bottom: false,
       child: Padding(
@@ -208,7 +214,11 @@ class PlanTopBar extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            const Text('WeDriGo', style: AppText.title3),
+            GestureDetector(
+              key: const ValueKey('app-title'),
+              onLongPress: onLongPress,
+              child: const Text('WeDriGo', style: AppText.title3),
+            ),
             const Spacer(),
             PopupMenuButton<String>(
               key: const ValueKey('more-menu'),
@@ -222,21 +232,24 @@ class PlanTopBar extends StatelessWidget {
                 'settings' => onSettings(),
                 'people' => Navigator.of(context, rootNavigator: true)
                     .push(MaterialPageRoute<void>(builder: (_) => const PeopleScreen())),
+                'language' => showLanguagePicker(context),
                 _ => onLongPress(),
               },
-              itemBuilder: (_) => const [
-                PopupMenuItem(
+              // Settings is the avatar on the left; not repeated here.
+              itemBuilder: (_) => [
+                const PopupMenuItem(
                   value: 'people',
                   child: Text('People', style: AppText.body),
                 ),
-                PopupMenuItem(
-                  value: 'settings',
-                  child: Text('Settings', style: AppText.body),
+                const PopupMenuItem(
+                  value: 'language',
+                  child: Text('Language', style: AppText.body),
                 ),
-                PopupMenuItem(
-                  value: 'demo',
-                  child: Text('Demo controls', style: AppText.body),
-                ),
+                if (dev)
+                  const PopupMenuItem(
+                    value: 'demo',
+                    child: Text('Demo controls', style: AppText.body),
+                  ),
               ],
             ),
           ],
@@ -245,6 +258,49 @@ class PlanTopBar extends StatelessWidget {
     );
   }
 }
+
+/// The language list from the ⋮ menu. The choice applies to the "Why"
+/// text, which the AI translates; the rest of the app stays in English.
+Future<void> showLanguagePicker(BuildContext context) => showModalBottomSheet<void>(
+      context: context,
+      useRootNavigator: true,
+      backgroundColor: AppColors.card,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        final app = sheetContext.watch<AppState>();
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Text('Language', style: AppText.title3),
+              ),
+              for (final l in AiLanguage.values)
+                ListTile(
+                  key: ValueKey('language-${l.name}'),
+                  title: Text(l.label, style: AppText.body),
+                  trailing: l == app.language ? const Icon(Icons.check, color: AppColors.accent) : null,
+                  onTap: () {
+                    app.setLanguage(l);
+                    Navigator.of(sheetContext).pop();
+                  },
+                ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+                child: Text(
+                  aiConfigured
+                      ? 'The AI translates the explanation. Times and Go, Delay, No-Go stay as checked.'
+                      : 'Translation needs the AI connection; until then the explanation stays in English.',
+                  style: AppText.footnote,
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
 
 /// The status, as a card fixed at the bottom of the screen (styled like
 /// Signal's donation sheet: a big icon, a centred heading, a line of text and
@@ -525,11 +581,15 @@ Future<void> showVerdictHelp(BuildContext context, {bool manager = false}) =>
                   ),
                   (
                     WorkStatus.caution,
-                    'Every limit holds, but a value comes close to it. Watch the marked value.',
+                    manager
+                        ? 'Still a Go: every limit holds, but a value comes within 10 % of it. The day names which one.'
+                        : 'Every limit holds, but a value comes close to it. Watch the marked value.',
                   ),
                   (
                     WorkStatus.delay,
-                    'Not at the planned time. Start at the time shown, when every limit holds.',
+                    manager
+                        ? 'Not from the start of working hours, but a safe window opens later that day. Its times are shown.'
+                        : 'Not at the planned time. Start at the time shown, when every limit holds.',
                   ),
                   (
                     WorkStatus.noGo,
@@ -541,13 +601,17 @@ Future<void> showVerdictHelp(BuildContext context, {bool manager = false}) =>
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(s.icon, size: 28, color: s.color),
+                      // The manager's week shows a close Go in green.
+                      () {
+                        final shown = manager && s == WorkStatus.caution ? WorkStatus.go : s;
+                        return Icon(shown.icon, size: 28, color: shown.color);
+                      }(),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(s.text, style: AppText.headline),
+                            Text(s == WorkStatus.caution ? 'GO, close to a limit' : s.text, style: AppText.headline),
                             const SizedBox(height: 2),
                             Text(
                               text,
@@ -560,6 +624,23 @@ Future<void> showVerdictHelp(BuildContext context, {bool manager = false}) =>
                   ),
                   const SizedBox(height: 16),
                 ],
+                if (manager)
+                  const Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    SizedBox(width: 28, child: Center(child: StatusDot(AppColors.warning, size: 12))),
+                    SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'Yellow dot: a limit breaks within 4 hours after the work. The day stays a Go, '
+                        'but the work must end on time.',
+                        style: AppText.subhead,
+                      ),
+                    ),
+                  ]),
+                const SizedBox(height: 8),
+                const Text(
+                  'WeDriGo recommends. A person makes the final call.',
+                  style: AppText.footnote,
+                ),
               ],
             ),
           ),
@@ -638,7 +719,9 @@ mixin AutoCheck<W extends StatefulWidget, R> on State<W> {
 
   /// Call from build: starts a check after the frame when the form changed.
   void watchForm(AppState app) {
-    final key = '${app.role.name}|${app.form.key}';
+    // Phone data on or off changes where the forecast comes from: check again
+    // (a "Cannot check" clears itself once the signal is back).
+    final key = '${app.role.name}|${app.form.key}|$phoneDataOff';
     if (key == _key) return;
     _key = key;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -711,7 +794,20 @@ class PlanPage extends StatelessWidget {
   /// Null hides the card (no task picked yet).
   final StatusSheet? sheet;
 
-  const PlanPage({super.key, required this.whenRow, required this.below, required this.sheet});
+  /// Pinned under the list in the select view, e.g. the Check button.
+  final Widget? bottom;
+
+  /// Above the Select/Describe switch, e.g. requests from technicians.
+  final List<Widget> above;
+
+  const PlanPage({
+    super.key,
+    required this.whenRow,
+    required this.below,
+    required this.sheet,
+    this.bottom,
+    this.above = const [],
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -729,6 +825,7 @@ class PlanPage extends StatelessWidget {
                     // Room to scroll the last item up above the status card.
                     padding: EdgeInsets.fromLTRB(AppSizes.page, 8, AppSizes.page, select && sheet != null ? 320 : 24),
                     children: [
+                      ...above,
                       SegmentedControl<PlanInputMode>(
                         key: const ValueKey('input-mode'),
                         values: PlanInputMode.values,
@@ -752,6 +849,7 @@ class PlanPage extends StatelessWidget {
                     ],
                   ),
                 ),
+                if (select && bottom != null) bottom!,
               ],
             ),
           ),
@@ -789,14 +887,44 @@ class TaskDropdown extends StatelessWidget {
           DropdownMenuEntry(
             value: t.id,
             label: t.label,
+            // The task's colour and code, as on the Schedule tab.
+            leadingIcon: _TaskSwatch(t),
             // How long the weather must hold: the one fact that tells the
             // tasks apart when picking.
-            trailingIcon: Text(windowText(t), style: AppText.footnote),
+            // For the manager, also whose job it is: the list mixes both.
+            trailingIcon: Text(
+              app.role == Role.manager
+                  ? '${t.role == Role.manager ? 'Site' : 'Technician'} · ${windowText(t)}'
+                  : windowText(t),
+              style: AppText.footnote,
+            ),
           ),
       ],
       onSelected: (id) {
         if (id != null) app.chooseTask(id);
       },
+    );
+  }
+}
+
+/// The task's colour and two-letter code, with who does it: "Site" for the
+/// manager's own tasks, "Tech" for technician tasks.
+class _TaskSwatch extends StatelessWidget {
+  final TaskRule task;
+  const _TaskSwatch(this.task);
+
+  @override
+  Widget build(BuildContext context) {
+    final style = TaskStyle.of(task.id, task.label);
+    return Container(
+      width: 30,
+      height: 22,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(color: style.color, borderRadius: BorderRadius.circular(6)),
+      child: Text(
+        style.code,
+        style: AppText.caption.copyWith(color: Colors.white, fontWeight: FontWeight.w700),
+      ),
     );
   }
 }

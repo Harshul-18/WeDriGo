@@ -272,7 +272,7 @@ Future<void> unassignWithUndo(BuildContext context, AppState app, AssignedJob jo
   messenger
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(
-      content: Text('${job.taskLabel} taken back from ${job.assignee}.'),
+      content: Text('Unassigned ${job.assignee} from ${job.taskLabel}.'),
       duration: const Duration(seconds: 6),
       persist: false, // never cover the status card for long
       action: SnackBarAction(label: 'Undo', textColor: Colors.white, onPressed: () => app.restoreJob(job)),

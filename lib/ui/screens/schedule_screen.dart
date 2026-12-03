@@ -11,6 +11,7 @@ import '../theme.dart';
 import '../widgets/basics.dart';
 import '../widgets/task_style.dart';
 import 'assign_sheet.dart';
+import 'result_screen.dart';
 
 /// Days the schedule shows, from today.
 const int scheduleDays = 7;
@@ -71,6 +72,22 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
       if (d.day == day) return d.assessment;
     }
     return null;
+  }
+
+  /// Opens the day detail of [taskId] on [day] (the same screen as a day on
+  /// the Plan tab: verdict, reasons, timeline, limits, Assign/Unassign).
+  void _openTask(String taskId, DateTime day) {
+    final week = _weather[taskId];
+    final d = week?.days.where((d) => d.day == day).firstOrNull;
+    if (week == null || d?.assessment == null) return;
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => ResultScreen(
+        result: CheckResult(d!.assessment!, week.snapshot),
+        forManager: true,
+        turn: d.turn,
+        backLabel: 'Schedule',
+      ),
+    ));
   }
 
   Future<void> _seed(AppState app) async {
@@ -152,6 +169,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                     task: _taskId == null ? null : app.rules.tasks[_taskId],
                     siteId: site.id,
                     verdict: _verdict,
+                    onOpen: (taskId) => _openTask(taskId, selectedDay),
                   ),
                 ],
               ],
@@ -418,6 +436,9 @@ class _DayDetail extends StatelessWidget {
   final String siteId;
   final Assessment? Function(String taskId, DateTime day) verdict;
 
+  /// Opens the details of a task on this day.
+  final ValueChanged<String> onOpen;
+
   const _DayDetail({
     required this.day,
     required this.today,
@@ -425,7 +446,10 @@ class _DayDetail extends StatelessWidget {
     required this.task,
     required this.siteId,
     required this.verdict,
+    required this.onOpen,
   });
+
+  static const _chevron = Icon(Icons.chevron_right, color: AppColors.grey, size: 22);
 
   static String _why(Assessment a) {
     final slot = a.workSlot;
@@ -454,7 +478,10 @@ class _DayDetail extends StatelessWidget {
           ),
         ),
         if (t != null)
-          Padding(
+          InkWell(
+            key: const ValueKey('schedule-task-detail'),
+            onTap: a == null ? null : () => onOpen(t.id),
+            child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
             child: Row(
               children: [
@@ -484,8 +511,10 @@ class _DayDetail extends StatelessWidget {
                     onPressed: () => showAssignSheet(context, a),
                     child: const Text('Assign'),
                   ),
+                if (a != null) ...[const SizedBox(width: 4), _chevron],
               ],
             ),
+          ),
           ),
         if (jobs.isEmpty)
           const Padding(
@@ -496,7 +525,11 @@ class _DayDetail extends StatelessWidget {
           () {
             final style = TaskStyle.of(j.taskId, j.taskLabel);
             final v = j.siteId == siteId ? verdict(j.taskId, day) : null;
-            return Padding(
+            // Tap a job for its task's details on this day (jobs at this site).
+            return InkWell(
+              key: ValueKey('schedule-job-${j.id}'),
+              onTap: v == null ? null : () => onOpen(j.taskId),
+              child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
               child: Row(
                 children: [
@@ -544,8 +577,10 @@ class _DayDetail extends StatelessWidget {
                     icon: const Icon(Icons.undo_rounded, color: AppColors.text),
                     onPressed: () => unassignWithUndo(context, app, j),
                   ),
+                  if (v != null) _chevron,
                 ],
               ),
+            ),
             );
           }(),
       ],

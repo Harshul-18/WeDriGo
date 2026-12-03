@@ -40,7 +40,16 @@ class SiteMenu extends StatelessWidget {
       onSelected: onChanged,
       itemBuilder: (_) => [
         for (final s in app.availableSites)
-          PopupMenuItem(value: s.id, child: Text(s.label, style: AppText.body)),
+          PopupMenuItem(
+            value: s.id,
+            child: Row(children: [
+              SizedBox(
+                width: 28,
+                child: s.id == siteId ? const Icon(Icons.check, size: 20, color: AppColors.accent) : null,
+              ),
+              Flexible(child: Text(s.label, style: AppText.body)),
+            ]),
+          ),
       ],
       child: Row(
         mainAxisSize: MainAxisSize.min,

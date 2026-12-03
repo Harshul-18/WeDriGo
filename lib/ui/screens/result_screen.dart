@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../ai/assistant.dart' show AiLanguage, AiText, translateText;
 import '../../ai/interfaces.dart';
+import '../../core/calendar_export.dart';
 import '../../core/engine.dart';
 import '../../core/explain.dart' show describeStep;
 import '../../core/format.dart';
@@ -12,9 +14,11 @@ import '../theme.dart';
 import '../widgets/basics.dart';
 import '../widgets/buttons.dart';
 import '../widgets/timeline_bar.dart';
+import '../platform/save_file.dart';
 import '../widgets/verdict.dart';
 import 'assign_sheet.dart';
-import 'plan_parts.dart' show sourceNote;
+import 'plan_parts.dart' show WorkStatus, sourceNote;
+import 'plan_screen.dart' show needsText;
 
 /// Writes the "Why" text. Rule-based for now; an AI version can replace it.
 const ExplanationProvider explanations = RuleExplanation();
@@ -29,7 +33,16 @@ class ResultScreen extends StatefulWidget {
   final bool forManager;
   final String backLabel;
 
-  const ResultScreen({super.key, required this.result, this.forManager = false, this.backLabel = 'Plan'});
+  /// Manager's day: a limit that breaks within 4 h after the work slot.
+  final StepCheck? turn;
+
+  const ResultScreen({
+    super.key,
+    required this.result,
+    this.forManager = false,
+    this.backLabel = 'Plan',
+    this.turn,
+  });
 
   @override
   State<ResultScreen> createState() => _ResultScreenState();
@@ -39,6 +52,11 @@ class _ResultScreenState extends State<ResultScreen> {
   final _volume = VolumeButtonHold();
   bool _starting = false;
   bool _rechecking = false;
+  bool _savingLater = false;
+
+  /// The "Why" text in the chosen language, and the language it was made for.
+  Future<AiText>? _why;
+  AiLanguage? _whyLanguage;
 
   Assessment get a => widget.result.assessment;
 
@@ -67,6 +85,114 @@ class _ResultScreenState extends State<ResultScreen> {
     Navigator.of(context, rootNavigator: true).popUntil((r) => r.isFirst);
   }
 
+  /// The work slot as a calendar file (.ics): Go the planned slot, Delay
+  /// the later safe slot, with the verdict and reasons as at export time.
+  Future<bool> _exportCalendar(AppState app) async {
+    final slot = a.workSlot!;
+    final task = a.task;
+    final site = a.site;
+    final details = <String>[
+      'Work slot: ${formatDayTime(slot.start)}–${formatClock(slot.end)} (local time at the site)',
+      'Site: ${site.label} (${site.lat.toStringAsFixed(4)}, ${site.lon.toStringAsFixed(4)})',
+      'WeDriGo at export: ${WorkStatus.of(a).text}. ${actionLine(a)}',
+      ...reasonRows(a).map((r) => '- $r'),
+      needsText(task),
+    ];
+    final ics = buildIcs(
+      uid: '${task.id}-${icsTime(slot.start)}-${site.id}@wedrigo',
+      start: slot.start,
+      end: slot.end,
+      now: app.clock.now,
+      summary: task.label,
+      location: site.label,
+      geo: (lat: site.lat, lon: site.lon),
+      description: details.join('\n'),
+    );
+    final day = icsTime(slot.start).substring(0, 8);
+    return saveTextFile('wedrigo-${task.id}-$day.ics', ics, 'text/calendar');
+  }
+
+  /// "Start later": asks whether to add it to the calendar too, saves the
+  /// slot to My jobs (and the calendar on yes), then goes back.
+  Future<void> _startLater(AppState app) async {
+    if (_savingLater) return;
+    final slot = a.workSlot!;
+    final calendar = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        key: const ValueKey('start-later-dialog'),
+        backgroundColor: AppColors.card,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppSizes.cardRadius)),
+        title: const Text('Save to your calendar too?', style: AppText.headline),
+        content: Text(
+          '${a.task.label}, ${formatDayTime(slot.start)}–${formatClock(slot.end)} '
+          'goes to My jobs. You can also add it to your calendar.',
+          style: AppText.body,
+        ),
+        actions: [
+          TextButton(
+            key: const ValueKey('jobs-only'),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text('Only My jobs', style: AppText.headline.copyWith(color: AppColors.secondary)),
+          ),
+          TextButton(
+            key: const ValueKey('add-to-calendar'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text('Add to calendar', style: AppText.headline.copyWith(color: AppColors.accent)),
+          ),
+        ],
+      ),
+    );
+    // Tapping outside the dialog cancels.
+    if (calendar == null || !mounted) return;
+    setState(() => _savingLater = true);
+    await app.saveForLater(a);
+    final exported = calendar ? await _exportCalendar(app) : false;
+    if (!mounted) return;
+    final when = formatDayTime(slot.start);
+    showToast(
+      context,
+      !calendar
+          ? 'Saved to My jobs: ${a.task.label}, $when.'
+          : exported
+          ? 'Saved to My jobs and your calendar: ${a.task.label}, $when.'
+          : 'Saved to My jobs. Calendar export is not available on this device yet.',
+    );
+    Navigator.of(context).maybePop();
+  }
+
+  /// Asks before starting: the task starts now, with the work slot and the
+  /// time to be down. The hands-busy volume hold starts without asking.
+  Future<void> _confirmStart() async {
+    final slot = a.workSlot!;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        key: const ValueKey('confirm-start'),
+        backgroundColor: AppColors.card,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppSizes.cardRadius)),
+        title: const Text('Start the task now?', style: AppText.headline),
+        content: Text(
+          '${a.task.label} at ${a.site.label}.\n'
+          'Work ${formatSlot(slot.start, slot.end)}, be down by ${formatClock(slot.end)}.',
+          style: AppText.body,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text('Cancel', style: AppText.headline.copyWith(color: AppColors.secondary)),
+          ),
+          TextButton(
+            key: const ValueKey('confirm-start-button'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text('Start now', style: AppText.headline.copyWith(color: AppColors.accent)),
+          ),
+        ],
+      ),
+    );
+    if (ok == true && mounted) await _start();
+  }
+
   /// Checks again at the suggested time and shows that result instead.
   Future<void> _useSuggestion() async {
     final slot = widget.result.suggestedSlot;
@@ -77,9 +203,11 @@ class _ResultScreenState extends State<ResultScreen> {
     try {
       final next = await app.useSuggestedSlot(slot);
       if (!mounted) return;
-      navigator.pushReplacement(MaterialPageRoute(
-        builder: (_) => ResultScreen(result: next, backLabel: widget.backLabel),
-      ));
+      navigator.pushReplacement(
+        MaterialPageRoute(
+          builder: (_) => ResultScreen(result: next, backLabel: widget.backLabel),
+        ),
+      );
     } catch (e) {
       if (!mounted) return;
       setState(() => _rechecking = false);
@@ -87,10 +215,26 @@ class _ResultScreenState extends State<ResultScreen> {
     }
   }
 
+  /// The rule-based reason, translated when another language is chosen.
+  Widget _whyText(AiLanguage language) {
+    final english = explanations.explain(a);
+    if (language == AiLanguage.english) return Text(english, style: AppText.body);
+    if (_whyLanguage != language) {
+      _whyLanguage = language;
+      _why = translateText(english, language);
+    }
+    return FutureBuilder<AiText>(
+      future: _why,
+      builder: (_, snap) => Text(snap.data?.text ?? english, style: AppText.body),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
     final color = verdictColor(a.decision);
+    // Black on every banner fill: at least 8:1, readable in glare.
+    const onBanner = AppColors.text;
     final slot = a.workSlot;
     final day = siteDay(a.plannedStart);
     final dayLabel = widget.forManager ? formatDateLong(day) : formatRelativeDay(day, app.clock.today);
@@ -98,13 +242,18 @@ class _ResultScreenState extends State<ResultScreen> {
 
     final String big;
     final String small;
+    // The manager plans the day, so no "be down by" or "not at 09:00": the
+    // planned time is just the start of working hours.
+    final manager = widget.forManager;
     switch (a.decision) {
       case Decision.go:
         big = formatSlot(slot!.start, slot.end);
-        small = 'Be down by ${formatClock(slot.end)}';
+        small = manager ? 'Work must end by ${formatClock(slot.end)}' : 'Be down by ${formatClock(slot.end)}';
       case Decision.delay:
         big = formatSlot(slot!.start, slot.end);
-        small = 'Not at ${formatClock(a.plannedStart)} · down by ${formatClock(slot.end)}';
+        small = manager
+            ? 'Weather allows a later start · work must end by ${formatClock(slot.end)}'
+            : 'Not at ${formatClock(a.plannedStart)} · down by ${formatClock(slot.end)}';
       case Decision.noGo:
         big = 'No safe window';
         small = widget.forManager ? 'In working hours' : 'In the next ${hours.inHours} hours';
@@ -115,8 +264,10 @@ class _ResultScreenState extends State<ResultScreen> {
     final timelineTo = widget.forManager ? siteTimeToUtc(day.add(const Duration(days: 1)), 0) : a.periodEnd;
 
     return Scaffold(
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      // The banner scrolls with the page, so the reasons and the limit table
+      // get the whole screen once read.
+      body: ListView(
+        padding: EdgeInsets.zero,
         children: [
           // The banner.
           Container(
@@ -130,22 +281,22 @@ class _ResultScreenState extends State<ResultScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  BackLink(widget.backLabel, color: Colors.white),
+                  BackLink(widget.backLabel, color: onBanner),
                   const SizedBox(height: 8),
                   Text(
                     '${a.task.label} · ${widget.forManager ? '${a.site.label} · ' : ''}$dayLabel',
-                    style: AppText.subhead.copyWith(color: Colors.white),
+                    style: AppText.subhead.copyWith(color: onBanner),
                   ),
                   FittedBox(
                     fit: BoxFit.scaleDown,
                     alignment: Alignment.centerLeft,
                     child: Text(
                       a.decision.label.toUpperCase(),
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontFamily: 'Inter',
                         fontSize: 80,
                         fontWeight: FontWeight.w800,
-                        color: Colors.white,
+                        color: onBanner,
                         height: 1.1,
                       ),
                     ),
@@ -153,17 +304,18 @@ class _ResultScreenState extends State<ResultScreen> {
                   FittedBox(
                     fit: BoxFit.scaleDown,
                     alignment: Alignment.centerLeft,
-                    child: Text(big, style: AppText.largeTitle.copyWith(color: Colors.white, fontSize: 30)),
+                    child: Text(big, style: AppText.largeTitle.copyWith(color: onBanner, fontSize: 30)),
                   ),
                   const SizedBox(height: 2),
-                  Text(small, style: AppText.body.copyWith(color: Colors.white)),
+                  Text(small, style: AppText.body.copyWith(color: onBanner)),
                 ],
               ),
             ),
           ),
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.all(AppSizes.page),
+          Padding(
+            padding: const EdgeInsets.all(AppSizes.page),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Container(
                   padding: const EdgeInsets.fromLTRB(20, 16, 20, 18),
@@ -171,8 +323,12 @@ class _ResultScreenState extends State<ResultScreen> {
                     color: AppColors.card,
                     borderRadius: BorderRadius.circular(AppSizes.cardRadius),
                   ),
-                  child: Text(explanations.explain(a), style: AppText.body),
+                  child: _whyText(app.language),
                 ),
+                if (widget.turn case final turn? when slot != null) ...[
+                  const SizedBox(height: 12),
+                  _WeatherTurnCard(turn: turn, slotEnd: slot.end),
+                ],
                 if (widget.result.warning != null) ...[
                   const SizedBox(height: 12),
                   _YellowWarningCard(
@@ -180,9 +336,7 @@ class _ResultScreenState extends State<ResultScreen> {
                     busy: _rechecking,
                     // Only the technician's own plan can move; a manager's
                     // job keeps the time it was given.
-                    onUseSuggestion: widget.forManager || widget.result.assignedJobId != null
-                        ? null
-                        : _useSuggestion,
+                    onUseSuggestion: widget.forManager || widget.result.assignedJobId != null ? null : _useSuggestion,
                   ),
                 ],
                 const SizedBox(height: 16),
@@ -203,16 +357,37 @@ class _ResultScreenState extends State<ResultScreen> {
               ],
             ),
           ),
-          SafeArea(
+        ],
+      ),
+      // In the bottom bar slot, so a snackbar (Undo) floats above the buttons
+      // instead of covering them.
+      bottomNavigationBar: SafeArea(
             top: false,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(AppSizes.page, 8, AppSizes.page, 8),
               child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (widget.forManager) ...[
+                  if (widget.forManager && slot == null) ...[
+                    // No dead grey button: say why, and offer the way on.
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Text(
+                        'Nothing to assign: no safe ${formatDuration(a.required)} window on this day.',
+                        textAlign: TextAlign.center,
+                        style: AppText.subhead,
+                      ),
+                    ),
+                    PillButton(
+                      'Pick another day',
+                      key: const ValueKey('pick-another-day'),
+                      style: PillStyle.tinted,
+                      onPressed: () => Navigator.of(context).maybePop(),
+                    ),
+                  ] else if (widget.forManager) ...[
                     PillButton(
                       'Assign to a technician',
-                      onPressed: slot == null ? null : () => showAssignSheet(context, a),
+                      onPressed: () => showAssignSheet(context, a, turn: widget.turn),
                     ),
                     for (final j in app.jobsFor(a.site.id, a.task.id, day))
                       TextButton.icon(
@@ -225,22 +400,84 @@ class _ResultScreenState extends State<ResultScreen> {
                         icon: const Icon(Icons.undo_rounded),
                         label: Text('Unassign ${j.assignee}'),
                       ),
-                  ]
-                  else if (_canStart)
-                    PillButton('Start task at ${formatClock(slot!.start)}', busy: _starting, onPressed: _start)
-                  else
-                    PillButton(
-                      'Ask manager to check the week',
-                      onPressed: () => showMessage(
-                        context,
-                        'Ask your site manager',
-                        'Ask your site manager to check the week ahead. '
-                            'In this demo nothing is sent.',
+                  ] else if (_canStart) ...[
+                    PillButton('Start task at ${formatClock(slot!.start)}', busy: _starting, onPressed: _confirmStart),
+                    // Not for a job that is already in My jobs.
+                    if (widget.result.assignedJobId == null)
+                      TextButton.icon(
+                        key: const ValueKey('start-later'),
+                        style: TextButton.styleFrom(
+                          foregroundColor: AppColors.text,
+                          minimumSize: const Size.fromHeight(AppSizes.touch),
+                          textStyle: AppText.headline,
+                        ),
+                        onPressed: _savingLater ? null : () => _startLater(app),
+                        icon: const Icon(Icons.schedule_rounded),
+                        label: const Text('Start later'),
                       ),
+                  ] else
+                    PillButton(
+                      'Ask ${app.managerName} to check the week',
+                      key: const ValueKey('ask-manager'),
+                      onPressed: () async {
+                        final sent = await app.askManagerToCheckWeek(a);
+                        if (!context.mounted) return;
+                        showToast(
+                          context,
+                          sent
+                              ? 'Sent to ${app.managerName} in WeDriGo. Their job for you will appear in My jobs.'
+                              : 'Already sent. ${app.managerName} has not answered yet.',
+                        );
+                      },
                     ),
                 ],
               ),
             ),
+          ),
+    );
+  }
+}
+
+/// Manager's day: the weather turns soon after the work slot ends. Yellow,
+/// like the technician's warning; information only.
+class _WeatherTurnCard extends StatelessWidget {
+  final StepCheck turn;
+  final DateTime slotEnd;
+
+  const _WeatherTurnCard({required this.turn, required this.slotEnd});
+
+  @override
+  Widget build(BuildContext context) {
+    final gap = turn.time.difference(slotEnd);
+    final after = gap <= Duration.zero ? 'right after the work ends' : '${formatDuration(gap)} after the work ends';
+    return Container(
+      key: const ValueKey('weather-turn'),
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 18),
+      decoration: BoxDecoration(
+        color: AppColors.warning.withValues(alpha: 0.18),
+        border: Border.all(color: AppColors.warning, width: 1.5),
+        borderRadius: BorderRadius.circular(AppSizes.cardRadius),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const StatusDot(AppColors.warning),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Weather turns at ${formatClock(turn.time)}',
+                  style: AppText.headline.copyWith(color: AppColors.warningText),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '${describeStep(turn)[0].toUpperCase()}${describeStep(turn).substring(1)}, $after. '
+            'There is no time to spare: the work must end on time. Check again the day before.',
+            style: AppText.body,
           ),
         ],
       ),
@@ -281,11 +518,13 @@ class _YellowWarningCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(children: [
-            const StatusDot(AppColors.warning),
-            const SizedBox(width: 10),
-            Text('Yellow warning', style: AppText.headline.copyWith(color: AppColors.warningText)),
-          ]),
+          Row(
+            children: [
+              const StatusDot(AppColors.warning),
+              const SizedBox(width: 10),
+              Text('Yellow warning', style: AppText.headline.copyWith(color: AppColors.warningText)),
+            ],
+          ),
           const SizedBox(height: 6),
           Text(
             'At ${formatDayTime(step.time)}, ${describeStep(step)}. '
@@ -322,8 +561,15 @@ class _LimitTable extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final all = limitSummaries(a, rows);
+    // With a work slot, the table covers the slot: that is what the verdict
+    // is about. Limits that break later in the period are noted per row.
+    final slot = a.workSlot;
+    final from = slot?.start ?? a.plannedStart;
+    final to = slot?.end ?? a.periodEnd;
+    final all = limitSummaries(a, rows, from: from, to: to);
+    final whole = slot == null ? null : {for (final s in limitSummaries(a, rows)) s.rule: s};
     final broken = all.where((s) => s.breaks).length;
+    final range = formatSlot(from, to);
     return Container(
       key: const ValueKey('limit-table'),
       decoration: BoxDecoration(
@@ -338,21 +584,18 @@ class _LimitTable extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
             child: Text(
               broken == 0
-                  ? 'All ${all.length} limits hold'
-                  : '$broken of ${all.length} limits break',
+                  ? 'All ${all.length} limits hold${slot == null ? '' : ' during the work'}'
+                  : '$broken of ${all.length} limits break${slot == null ? '' : ' during the work'}',
               style: AppText.title3,
             ),
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: Text(
-              'Worst forecast value, ${formatSlot(a.plannedStart, a.periodEnd)}',
-              style: AppText.subhead,
-            ),
+            child: Text('Worst forecast value, $range', style: AppText.subhead),
           ),
           for (var i = 0; i < all.length; i++) ...[
             if (i > 0) const Divider(height: 0.5, thickness: 0.5, indent: 16, color: AppColors.separator),
-            _LimitRow(all[i]),
+            _LimitRow(all[i], range: range, later: whole?[all[i].rule], slotEnd: slot?.end),
           ],
         ],
       ),
@@ -362,7 +605,16 @@ class _LimitTable extends StatelessWidget {
 
 class _LimitRow extends StatelessWidget {
   final LimitSummary s;
-  const _LimitRow(this.s);
+
+  /// "09:00–13:00": what the row covers.
+  final String range;
+
+  /// The same limit over the whole checked period, to mention a break after
+  /// the work slot (ending at [slotEnd]).
+  final LimitSummary? later;
+  final DateTime? slotEnd;
+
+  const _LimitRow(this.s, {required this.range, this.later, this.slotEnd});
 
   @override
   Widget build(BuildContext context) {
@@ -370,21 +622,26 @@ class _LimitRow extends StatelessWidget {
     final (IconData icon, Color color, Color fill) = s.breaks
         ? (Icons.cancel_rounded, AppColors.noGoIcon, AppColors.noGoFill)
         : s.tight
-            ? (Icons.warning_rounded, AppColors.delayIcon, AppColors.delayFill)
-            : (Icons.check_circle_rounded, AppColors.goIcon, AppColors.goTint);
-    final value = s.worst == null ? '–' : '${formatNumber(s.worst!)}${r.unitSuffix}';
+        ? (Icons.warning_rounded, AppColors.delayIcon, AppColors.delayFill)
+        : (Icons.check_circle_rounded, AppColors.goIcon, AppColors.goTint);
+    final value = s.worst == null ? '–' : '${formatNumber(s.worst!)}${r.unitShown}';
     final String detail;
     if (s.worst == null) {
       detail = 'No forecast value';
     } else if (s.breaks) {
       final from = formatClock(s.firstBreak!);
       final to = formatClock(s.lastBreak!.add(forecastStep));
-      detail = '${s.breakWord[0].toUpperCase()}${s.breakWord.substring(1)} $from–$to'
+      detail =
+          '${s.breakWord[0].toUpperCase()}${s.breakWord.substring(1)} $from–$to'
           '${s.broken < s.lastBreak!.add(forecastStep).difference(s.firstBreak!) ? ' (on and off, ${formatDuration(s.broken)})' : ''}';
-    } else if (s.tight) {
-      detail = 'Close to the limit at ${formatClock(s.worstTime!)}';
     } else {
-      detail = 'Holds all day';
+      final base = s.tight ? 'Close to the limit at ${formatClock(s.worstTime!)}' : 'Holds $range';
+      final l = later;
+      final end = slotEnd;
+      // Breaks after the work: say when, so "holds" is not read as all day.
+      final first = l?.firstBreak;
+      final after = end != null && first != null && !first.isBefore(end) ? first : null;
+      detail = after == null ? base : '$base · ${s.breakWord} from ${formatClock(after)}';
     }
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
@@ -415,7 +672,10 @@ class _LimitRow extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 2),
-              Text('limit ${r.limitText.replaceFirst('<=', '≤').replaceFirst('>=', '≥')}', style: AppText.subhead.copyWith(fontFeatures: tabularFigures)),
+              Text(
+                'limit ${r.limitShown}',
+                style: AppText.subhead.copyWith(fontFeatures: tabularFigures),
+              ),
             ],
           ),
         ],

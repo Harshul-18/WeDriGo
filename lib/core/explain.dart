@@ -6,8 +6,8 @@ String describeBreach(LimitBreach breach) {
   final name = breach.rule.label.toLowerCase();
   final value = breach.value;
   if (value == null) return '$name has no forecast value';
-  return '$name is ${formatNumber(value)}${breach.rule.unitSuffix} '
-      '(limit ${breach.rule.limitText})';
+  return '$name is ${formatNumber(value)}${breach.rule.unitShown} '
+      '(limit ${breach.rule.limitShown})';
 }
 
 /// The first two broken limits of [step], e.g. "wind gusts is 13 m/s (limit < 12 m/s)".
@@ -215,8 +215,17 @@ String brokenLimitText(LimitRule rule) {
     Comparison.gt => '≤',
     Comparison.ge => '<',
   };
-  return '${rule.label} $sign ${formatNumber(rule.threshold)}${rule.unitSuffix}';
+  return '${rule.label} $sign\u00A0${formatNumber(rule.threshold)}${rule.unitShown}';
 }
+
+/// "Wind gusts too high from 13:30": weather that turns after a work slot.
+String turnText(StepCheck turn) {
+  final rule = turn.breaches.first.rule;
+  return '${rule.label} ${breakWord(rule)} from ${formatClock(turn.time)}';
+}
+
+/// "too high" for an upper limit, "too low" for a lower one.
+String breakWord(LimitRule rule) => rule.isUpperLimit ? 'too high' : 'too low';
 
 /// "wind gusts: 13 m/s (limit < 12 m/s)" for the first broken limit.
 String _firstBreach(StepCheck step) {
@@ -224,8 +233,8 @@ String _firstBreach(StepCheck step) {
   final value = b.value;
   final name = b.rule.label.toLowerCase();
   if (value == null) return 'there is no forecast for $name';
-  return '$name: ${formatNumber(value)}${b.rule.unitSuffix} '
-      '(limit ${b.rule.limitText})';
+  return '$name: ${formatNumber(value)}${b.rule.unitShown} '
+      '(limit ${b.rule.limitShown})';
 }
 
 /// "12:30", or "Thu 12:30" when it is not on the planned day.
@@ -299,10 +308,13 @@ String _whyText(Assessment a, String need) {
     case Decision.noGo:
       final top = [for (final e in a.breachTime.take(2)) e.key.label.toLowerCase()];
       final longest = a.longestSafeStretch;
-      final broken = top.isEmpty ? 'The limits break' : '${_joinAnd(top)} break the limits';
-      return '$broken in this period. The longest safe stretch is '
-          '${longest == Duration.zero ? 'none' : formatDuration(longest)}, '
-          'but the task needs $need.';
+      final what = top.isEmpty ? 'the weather' : _joinAnd(top).toLowerCase();
+      final stays = top.length == 2 ? 'stay' : 'stays';
+      if (longest == Duration.zero) {
+        return 'No safe $need stretch: $what $stays outside the limits the whole time.';
+      }
+      return 'The longest safe stretch is ${formatDuration(longest)}, but the task needs $need. '
+          '${_joinAnd([what])} $stays outside the limits the rest of the time.';
   }
 }
 
@@ -320,12 +332,13 @@ String dayReason(Assessment a) {
       final end = a.windowEndBreach;
       return end == null
           ? 'All limits hold'
-          : 'Until ${formatClock(end.time)}, then ${end.breaches.first.rule.label.toLowerCase()}';
+          : 'Until ${formatClock(end.time)}, then ${end.breaches.first.rule.label.toLowerCase()} '
+              '${breakWord(end.breaches.first.rule)}';
     case Decision.delay:
       final step = a.plannedBreach;
-      return step == null
-          ? 'Later start'
-          : '${step.breaches.first.rule.label} at ${formatClock(step.time)}';
+      if (step == null) return 'Later start';
+      final rule = step.breaches.first.rule;
+      return '${rule.label} ${breakWord(rule)} at ${formatClock(step.time)}';
     case Decision.noGo:
       final top = a.breachTime;
       return top.isEmpty ? 'No suitable window' : brokenLimitText(top.first.key);

@@ -1,54 +1,75 @@
 // Runs alone in its own file: the app's start-up caches assets and
 // preferences, which cannot be shared between two widget tests that both
 // start the app.
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:wedrigo/data/control_room.dart';
+import 'package:wedrigo/data/repositories.dart';
 import 'package:wedrigo/main.dart';
+import 'package:wedrigo/state/app_state.dart';
+import 'package:wedrigo/ui/screens/root_screen.dart';
 
 void main() {
   testWidgets('offline demo: check, start task, forecast update by SMS', (tester) async {
-    SharedPreferences.setMockInitialValues({});
-    tester.view.physicalSize = const Size(1200, 4000);
+    SharedPreferences.setMockInitialValues({'profile': jsonEncode(Profile.demo.toJson())});
+    tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
+    rootBundle.clear();
     await tester.pumpWidget(const WeDriGoApp());
+    for (var i = 0; i < 50 && find.byType(RootScreen).evaluate().isEmpty; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+      await tester.pump();
+    }
     await tester.pumpAndSettle();
+    final app = Provider.of<AppState>(tester.element(find.byType(RootScreen)), listen: false);
 
-    // No network in tests: the check must fall back to the bundled demo copy.
+    // The API is off in tests: the fake test site's "tomorrow" (Tue 3 Feb
+    // 2026) is calm, so blade delamination repair at 08:00 is a Go.
+    await tester.tap(find.byKey(const ValueKey('task-dropdown')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Blade delamination repair').last);
+    await tester.pumpAndSettle();
     await tester.runAsync(() async {
-      await tester.tap(find.text('Check'));
+      await tester.tap(find.byKey(const ValueKey('check-button')));
       await Future<void>.delayed(const Duration(seconds: 2));
     });
     await tester.pumpAndSettle();
-    expect(find.textContaining('Bundled demo copy'), findsOneWidget);
+    expect(find.text('GO'), findsOneWidget);
 
-    final start = find.textContaining('Start task at');
-    // 1 Jan 2025 at Osnabrück is a Delay with a later slot to start.
-    expect(start, findsOneWidget);
-    await tester.runAsync(() async {
-      await tester.tap(start);
-      await Future<void>.delayed(const Duration(milliseconds: 300));
-    });
-    await tester.pumpAndSettle();
-    expect(find.textContaining('On the job'), findsOneWidget);
-
-    await tester.tap(find.text('Crews'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Technician phone has data'));
+    // Start asks first, then the active task screen takes over.
+    await tester.tap(find.textContaining('Start task at'));
     await tester.pumpAndSettle();
     await tester.runAsync(() async {
-      await tester.tap(find.text('Simulate new forecast run'));
+      await tester.tap(find.byKey(const ValueKey('confirm-start-button')));
       await Future<void>.delayed(const Duration(milliseconds: 500));
     });
     await tester.pumpAndSettle();
-    expect(find.textContaining('Forecast run 2 (simulated)'), findsOneWidget);
+    expect(find.text('Active task'), findsOneWidget);
+    expect(app.myActive, isNotNull);
+
+    // No data on the phone: a worse forecast waits, then goes by SMS.
     await tester.runAsync(() async {
-      await tester.tap(find.text('+30 min'));
-      await Future<void>.delayed(const Duration(milliseconds: 300));
+      await app.setPhoneData(false);
+      await app.simulateForecastRun();
     });
     await tester.pumpAndSettle();
-    expect(find.textContaining('To Crew B lead'), findsWidgets);
+    expect(app.room.events.any((e) => e.text.contains('Forecast run 2 (simulated)')), isTrue);
+    expect(app.room.smsCount, 0);
+    await tester.runAsync(() => app.advanceClock(const Duration(minutes: 31)));
+    await tester.pumpAndSettle();
+    final sms = app.room.events.where((e) => e.channel == AlertChannel.sms).toList();
+    expect(sms, hasLength(1));
+    expect(sms.single.text, startsWith('To ${app.profile!.name}:'));
+
+    // Stop the app's 5-second ticker so the test can end.
+    await tester.pumpWidget(const SizedBox());
+    app.dispose();
   });
 }

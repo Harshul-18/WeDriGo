@@ -47,9 +47,9 @@ void main() {
 
     // Fake test site from Tue 3 Feb 2026: Tue is calm, so it is the best day.
     expect(find.byKey(const ValueKey('week-card')), findsOneWidget);
-    expect(find.text('Tue 3 Feb'), findsWidgets);
-    expect(find.text('Sat 7 Feb'), findsOneWidget);
-    expect(find.text('Sun 8 Feb'), findsNothing);
+    expect(find.text('3 Feb'), findsWidgets);
+    expect(find.text('7 Feb'), findsOneWidget);
+    expect(find.text('8 Feb'), findsNothing);
     // The best day is a plain card in the page, not a pinned alert, and it
     // has no assign button.
     expect(tester.widget<Text>(find.byKey(const ValueKey('best-day-title'))).data, 'Best day: Tue 3 Feb');
@@ -81,9 +81,9 @@ void main() {
     // A No-Go day lists every limit, the broken ones first.
     await tester.tap(find.text('Plan').first); // the back link
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Fri 6 Feb'));
+    await tester.ensureVisible(find.text('6 Feb'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Fri 6 Feb'));
+    await tester.tap(find.text('6 Feb'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.byKey(const ValueKey('limit-table')));
     await tester.pumpAndSettle();

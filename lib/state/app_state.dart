@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../ai/assistant.dart' show AiLanguage;
 import '../ai/interfaces.dart' show FormGuess;
 import '../core/engine.dart';
 import '../core/format.dart';
@@ -86,7 +87,11 @@ class DayResult {
   final DateTime day;
   final Assessment? assessment;
 
-  const DayResult(this.day, this.assessment);
+  /// A limit that breaks within 4 h after the work slot ends (see
+  /// [weatherTurnAfter]). Information only.
+  final StepCheck? turn;
+
+  const DayResult(this.day, this.assessment, {this.turn});
 }
 
 class WeekResult {
@@ -97,15 +102,31 @@ class WeekResult {
 
   const WeekResult(this.site, this.task, this.days, this.snapshot);
 
-  /// The earliest Go day, else the earliest Delay day.
+  /// The earliest clean Go (no value close to a limit, no weather turning
+  /// right after), else the earliest Go, else the earliest Delay.
   DayResult? get bestDay {
-    for (final d in days) {
-      if (d.assessment?.decision == Decision.go) return d;
+    bool clean(DayResult d) => !d.assessment!.caution && d.turn == null;
+    final checked = [for (final d in days) if (d.assessment != null) d];
+    for (final d in checked) {
+      if (d.assessment!.decision == Decision.go && clean(d)) return d;
     }
-    for (final d in days) {
-      if (d.assessment?.decision == Decision.delay) return d;
+    for (final d in checked) {
+      if (d.assessment!.decision == Decision.go) return d;
+    }
+    for (final d in checked) {
+      if (d.assessment!.decision == Decision.delay) return d;
     }
     return null;
+  }
+
+  /// Why [bestDay] is the best, in a few words.
+  String? get bestWhy {
+    final b = bestDay;
+    if (b == null) return null;
+    final a = b.assessment!;
+    if (a.decision == Decision.delay) return 'No Go day; earliest day with a later start';
+    if (!a.caution && b.turn == null) return 'Earliest day with no warnings';
+    return 'Earliest Go day; every day has a warning';
   }
 }
 
@@ -161,6 +182,30 @@ class AppState extends ChangeNotifier {
   static const _siteKey = 'site';
   static const _taskKey = 'plan_task';
   static const _alarmAskedKey = 'alarm_permission_asked';
+  static const _languageKey = 'language';
+  static const _developerModeKey = 'developer_mode';
+
+  /// Developer mode: a bar at the top of every tab switches between the
+  /// site manager's and the technician's screens.
+  bool developerMode = false;
+
+  Future<void> setDeveloperMode(bool on) async {
+    developerMode = on;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_developerModeKey, on);
+  }
+
+  /// Language for the "Why" text. The AI translates it when it is
+  /// connected; without it the text stays in English.
+  AiLanguage language = AiLanguage.english;
+
+  Future<void> setLanguage(AiLanguage l) async {
+    language = l;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_languageKey, l.name);
+  }
 
   /// Loads the settings (server, saved copy or built-in files), the saved
   /// forecasts, jobs and profile.
@@ -209,11 +254,17 @@ class AppState extends ChangeNotifier {
       jobsRepository: LocalJobsRepository(),
     );
     state.profile = await state.profiles.load();
+    final other = prefs.getString(_otherProfileKey);
+    if (other != null) state.otherProfile = Profile.tryFromJson(jsonDecode(other) as Map<String, dynamic>);
     state.assigned = await state.jobsRepository.load();
+    state.weekRequests = await WeekRequest.load();
 
     final today = clock.today;
     // The last task picked comes back after a restart, if this role has it.
     final savedTask = prefs.getString(_taskKey);
+    final savedLanguage = prefs.getString(_languageKey);
+    state.developerMode = prefs.getBool(_developerModeKey) ?? false;
+    state.language = AiLanguage.values.firstWhere((l) => l.name == savedLanguage, orElse: () => AiLanguage.english);
     state.form = PlanForm(
       siteId: firstSite.id,
       day: today.add(const Duration(days: 1)),
@@ -242,12 +293,59 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Debug only (Settings): shows the other role's screens.
+  static const _otherProfileKey = 'profile_other_role';
+
+  /// The profile of the other role on this phone (developer mode and the
+  /// debug switch): the technician and the site manager are two people.
+  Profile? otherProfile;
+
+  /// The technician on this phone, whichever role is shown now.
+  Profile get technicianProfile {
+    final p = profile;
+    if (p != null && p.role == Role.technician) return p;
+    final o = otherProfile;
+    if (o != null && o.role == Role.technician) return o;
+    return p == null ? Profile.demo : _profileFor(p, Role.technician);
+  }
+
+  /// The name of the technician on this phone.
+  String get phoneTechnician => technicianProfile.name;
+
+  /// A profile for [role] made from [from]: the technician's own site
+  /// manager, or a demo technician who reports to the manager.
+  static Profile _profileFor(Profile from, Role role) {
+    if (role == Role.manager) {
+      final m = demoManagers.firstWhere((m) => m.name == from.managerName, orElse: () => demoManagers.first);
+      return Profile(name: m.name, phone: m.phone, role: Role.manager);
+    }
+    final name = from.name == Profile.demo.name ? 'Sam Test' : Profile.demo.name;
+    return Profile(
+      name: name,
+      phone: Profile.demo.phone,
+      role: Role.technician,
+      managerName: from.name,
+      managerPhone: from.phone,
+    );
+  }
+
+  /// Debug only (Settings, developer bar): shows the other role's screens
+  /// with that role's own profile. The current profile is kept for the way back.
   Future<void> switchRole() async {
     final p = profile;
     if (p == null) return;
-    await saveProfile(p.copyWith(role: p.role == Role.manager ? Role.technician : Role.manager));
+    final target = p.role == Role.manager ? Role.technician : Role.manager;
+    final o = otherProfile;
+    final next = o != null && o.role == target ? o : _profileFor(p, target);
+    otherProfile = p;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_otherProfileKey, jsonEncode(p.toJson()));
+    await saveProfile(next);
     if (!planTasks.any((t) => t.id == form.taskId)) update(() => form.taskId = null);
+  }
+
+  /// Developer mode: shows [r]'s screens.
+  Future<void> setRole(Role r) async {
+    if (r != role) await switchRole();
   }
 
   /// The profile before the last "Restart setup", to fill the form again.
@@ -258,7 +356,9 @@ class AppState extends ChangeNotifier {
   Future<void> restartSetup() async {
     previousProfile = profile;
     profile = null;
+    otherProfile = null;
     await profiles.clear();
+    await (await SharedPreferences.getInstance()).remove(_otherProfileKey);
     notifyListeners();
   }
 
@@ -296,13 +396,16 @@ class AppState extends ChangeNotifier {
   /// Fills [form] from the Describe view. Fields the sentence does not name
   /// keep their value.
   void applyDescription(FormGuess guess) {
+    // "Tomorrow" was read against today's clock; a site change can move the
+    // demo clock, so keep the day relative to it.
+    final offset = guess.day?.difference(clock.today);
     if (guess.siteId != null && guess.siteId != form.siteId) changeSite(guess.siteId!);
     final site = siteById(form.siteId);
     if (guess.taskId != null && guess.taskId != form.taskId && planTasks.any((t) => t.id == guess.taskId)) {
       form.taskId = guess.taskId;
       SharedPreferences.getInstance().then((prefs) => prefs.setString(_taskKey, guess.taskId!)).ignore();
     }
-    if (guess.day != null) form.day = site.clampDay(guess.day!);
+    if (offset != null) form.day = site.clampDay(clock.today.add(offset));
     if (guess.startMinutes != null && role != Role.manager) form.startMinutes = guess.startMinutes!;
     notifyListeners();
   }
@@ -370,13 +473,16 @@ class AppState extends ChangeNotifier {
       required: need,
       periodEnd: periodEnd,
     );
-    final warning = yellowWarningStep(
-      rows: snapshot.rows,
-      task: task,
-      plannedStart: a.plannedStart,
-      required: need,
-      now: now,
-    );
+    // No yellow warning on a No-Go: the verdict already says do not work.
+    final warning = a.decision == Decision.noGo
+        ? null
+        : yellowWarningStep(
+            rows: snapshot.rows,
+            task: task,
+            plannedStart: a.plannedStart,
+            required: need,
+            now: now,
+          );
     TimeSlot? suggested;
     String? suggestionError;
     if (warning != null) {
@@ -606,14 +712,36 @@ class AppState extends ChangeNotifier {
   /// hours. Days without forecast data have no assessment.
   Future<WeekResult> checkDays(Site site, TaskRule task, DateTime from, int count) async {
     final days = [for (var i = 0; i < count; i++) from.add(Duration(days: i))];
-    final snapshot = await loadForecast(
-      site: site,
-      from: workStart(days.first),
-      to: workEnd(days.last),
-      variables: rules.variables,
-      cache: cache,
-    );
-    return WeekResult(site, task, [for (final d in days) DayResult(d, assessDay(snapshot, site, task, d))], snapshot);
+    // 4 h past the last working day, to see weather that turns right after
+    // a late slot.
+    ForecastSnapshot snapshot;
+    try {
+      snapshot = await loadForecast(
+        site: site,
+        from: workStart(days.first),
+        to: workEnd(days.last).add(yellowWarningMargin),
+        variables: rules.variables,
+        cache: cache,
+      );
+    } on NoForecastData {
+      rethrow;
+    } on Object {
+      // Offline: a saved copy of the plain working days is enough.
+      final cached = await cache.findCovering(site.id, workStart(days.first), workEnd(days.last), rules.variables);
+      if (cached == null) rethrow;
+      snapshot = cached;
+    }
+    return WeekResult(site, task, [
+      for (final d in days)
+        if (assessDay(snapshot, site, task, d) case final a?)
+          DayResult(
+            d,
+            a,
+            turn: a.workSlot == null ? null : weatherTurnAfter(rows: snapshot.rows, task: task, slot: a.workSlot!),
+          )
+        else
+          DayResult(d, null),
+    ], snapshot);
   }
 
   /// Working hours on [day], 08:00 to 17:00 UTC (challenge details §3.3).
@@ -671,6 +799,96 @@ class AppState extends ChangeNotifier {
     );
     assigned.add(job);
     await jobsRepository.save(assigned);
+    // A job for this task and site answers the technician's request.
+    for (final r in openWeekRequests) {
+      if (r.technician == person && r.taskId == a.task.id && r.siteId == a.site.id) await closeWeekRequest(r);
+    }
+    notifyListeners();
+    return job;
+  }
+
+  // ------------------------------------------------------- Week requests
+
+  /// Requests from technicians after a No-Go ("check the week").
+  List<WeekRequest> weekRequests = [];
+
+  /// The request the manager is working on: its technician is picked first
+  /// in the assign sheet.
+  WeekRequest? openedRequest;
+
+  /// Open requests, to any manager.
+  List<WeekRequest> get openWeekRequests => [for (final r in weekRequests) if (r.open) r];
+
+  /// Open requests for the manager shown now: those addressed to them, and
+  /// those from a technician who has not chosen a site manager.
+  List<WeekRequest> get myWeekRequests => [
+        for (final r in openWeekRequests)
+          if (r.managerName == profile?.name || !demoManagers.any((m) => m.name == r.managerName)) r,
+      ];
+
+  /// Technician, after a No-Go: asks the site manager to check the week for
+  /// this task and send a job. Returns false if the same request is open.
+  Future<bool> askManagerToCheckWeek(Assessment a) async {
+    final me = profile?.name ?? '';
+    final day = siteDay(a.plannedStart);
+    if (openWeekRequests.any((r) => r.technician == me && r.taskId == a.task.id && r.siteId == a.site.id && r.day == day)) {
+      return false;
+    }
+    weekRequests.add(WeekRequest(
+      id: 'w${clock.now.millisecondsSinceEpoch}-${weekRequests.length}',
+      technician: me,
+      managerName: managerName,
+      siteId: a.site.id,
+      siteLabel: a.site.label,
+      taskId: a.task.id,
+      taskLabel: a.task.label,
+      day: day,
+      sentAt: clock.now,
+    ));
+    await WeekRequest.save(weekRequests);
+    notifyListeners();
+    return true;
+  }
+
+  /// Manager: fills the Plan form with the request's site, task and day, so
+  /// the week is checked for it.
+  void openWeekRequest(WeekRequest r) {
+    openedRequest = r;
+    changeSite(r.siteId);
+    final site = siteById(r.siteId);
+    update(() {
+      form.taskId = r.taskId;
+      form.day = site.clampDay(r.day.isBefore(clock.today) ? clock.today : r.day);
+      inputMode = PlanInputMode.select;
+    });
+  }
+
+  Future<void> closeWeekRequest(WeekRequest r) async {
+    r.closedAt = clock.now;
+    if (openedRequest?.id == r.id) openedRequest = null;
+    await WeekRequest.save(weekRequests);
+    notifyListeners();
+  }
+
+  /// "Start later": the technician keeps the checked work slot as one of
+  /// their own planned jobs (My jobs → Upcoming).
+  Future<AssignedJob> saveForLater(Assessment a) async {
+    final slot = a.workSlot!;
+    final job = AssignedJob(
+      id: 'own${clock.now.millisecondsSinceEpoch}-${assigned.length}',
+      assignee: profile?.name ?? '',
+      siteId: a.site.id,
+      siteLabel: a.site.label,
+      taskId: a.task.id,
+      taskLabel: a.task.label,
+      start: slot.start,
+      end: slot.end,
+      from: 'You',
+      assignedAt: clock.now,
+      status: AssignedStatus.planned,
+    );
+    assigned.add(job);
+    await jobsRepository.save(assigned);
     notifyListeners();
     return job;
   }
@@ -704,7 +922,7 @@ class AppState extends ChangeNotifier {
 
   /// The people a manager can assign to: the demo technicians, and this
   /// phone's user for testing the technician side.
-  List<String> get assignablePeople => [for (final t in demoTechnicians) t.name, ?profile?.name];
+  List<String> get assignablePeople => [for (final t in demoTechnicians) t.name, phoneTechnician];
 
   /// Example week for the Schedule tab: each demo technician gets jobs on
   /// days where the weather fits the task, so the plan can be explained.
@@ -712,7 +930,7 @@ class AppState extends ChangeNotifier {
   Future<int> seedDemoWeek() async {
     final site = siteById(form.siteId);
     final from = clock.today;
-    assigned.removeWhere((j) => j.simulated && j.assignee != profile?.name);
+    assigned.removeWhere((j) => j.simulated && j.assignee != phoneTechnician);
     const plan = [
       ('blade_delamination_repair', 0),
       ('tower_inspection', 1),
@@ -799,6 +1017,7 @@ class AppState extends ChangeNotifier {
   Future<void> setPhoneData(bool on) async {
     await room.setPhoneOnline(on);
     await syncAlarm();
+    notifyListeners();
   }
 
   /// The labelled synthetic storm: lightning 35 % and gusts +5 m/s for two
@@ -828,7 +1047,7 @@ class AppState extends ChangeNotifier {
 
   /// Example jobs for My jobs and the Technicians tab, labelled as simulated.
   Future<void> seedDemoJobs() async {
-    final p = profile ?? Profile.demo;
+    final p = technicianProfile;
     final site = siteById(form.siteId);
     final today = clock.today;
     DateTime next(int weekday, {DateTime? after}) {
