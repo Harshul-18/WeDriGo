@@ -6,9 +6,11 @@
 // with the phone's own voice.
 
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:record/record.dart';
@@ -20,7 +22,12 @@ const _sampleRate = 16000;
 const _bytesPerSecond = _sampleRate * 2;
 
 class VoiceInput {
-  final _recorder = AudioRecorder();
+  // Made on first use, so screens that never record never touch the plugin.
+  AudioRecorder? _made;
+
+  /// Widget tests have no microphone plugin.
+  static final bool _noMic = !kIsWeb && Platform.environment.containsKey('FLUTTER_TEST');
+  AudioRecorder get _recorder => _made ??= AudioRecorder();
   StreamSubscription<Uint8List>? _sub;
   bool _paused = false;
 
@@ -40,6 +47,7 @@ class VoiceInput {
       );
       await prefs.setBool('mic_explained', true);
     }
+    if (_noMic) return false;
     final recorder = AudioRecorder();
     try {
       return await recorder.hasPermission();
@@ -61,6 +69,7 @@ class VoiceInput {
   /// Listens until [stop], calling [onUtterance] with each spoken phrase.
   Future<bool> listen(void Function(Uint8List pcm) onUtterance) async {
     await stop();
+    if (_noMic) return false;
     try {
       final stream = await _recorder.startStream(_config);
       final speech = BytesBuilder(copy: false);
@@ -100,6 +109,7 @@ class VoiceInput {
 
   Future<bool> startRecording({void Function()? onLimit}) async {
     await stop();
+    if (_noMic) return false;
     _clip.clear();
     try {
       final stream = await _recorder.startStream(_config);
@@ -127,13 +137,14 @@ class VoiceInput {
     _sub = null;
     await sub?.cancel();
     try {
-      await _recorder.stop();
+      await _made?.stop(); // nothing to stop if it was never made
     } on Object {
       // Not recording.
     }
   }
 
   Future<void> dispose() async {
+    if (_made == null) return;
     await stop();
     await _recorder.dispose();
   }

@@ -26,7 +26,7 @@ const bool dateEndExclusive = true;
 /// The manager's "Look ahead" options, in days. The longest is the default.
 const List<int> lookAheadOptions = [1, 3, 5];
 
-/// Week planner: how many days it plans, and the travel time a crew needs
+/// Week planner: how many days it plans, and the travel time a technician needs
 /// between two jobs at different sites.
 const int plannerDays = 5;
 const Duration travelBetweenSites = Duration(minutes: 30);
@@ -40,7 +40,7 @@ const Map<String, int> taskPriority = {
   'tower_inspection': 3,
 };
 
-/// The daily authorisation task: shown as a banner, never given to a crew.
+/// The daily authorisation task: shown as a banner, never given to a technician.
 const String siteAccessTaskId = 'site_access';
 
 /// The week the demo's "Seed week jobs" plans: the bundled forecast has all

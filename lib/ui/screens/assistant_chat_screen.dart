@@ -1,15 +1,21 @@
 // The Assistant tab: a chat with the on-device agent (lib/ai/agent.dart).
 // Type, dictate with the mic, attach a photo, or open voice mode.
 
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import '../../core/i18n.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
 import '../../ai/agent.dart';
+import '../../ai/groq_explanation.dart' show groqConfigured;
+import '../../ai/on_device_ai.dart' show AiStatus;
 import '../../ai/voice.dart';
+import '../../core/format.dart';
 import '../../core/rules.dart';
+import '../../data/repositories.dart' show DamageReport;
 import '../../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/basics.dart';
@@ -26,12 +32,12 @@ Future<Uint8List?> pickPhoto(BuildContext context) async {
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         ListTile(
           leading: const Icon(Icons.photo_camera_outlined),
-          title: const Text('Take a photo'),
+          title: Text(t('Take a photo')),
           onTap: () => Navigator.of(context).pop(ImageSource.camera),
         ),
         ListTile(
           leading: const Icon(Icons.photo_library_outlined),
-          title: const Text('Choose from gallery'),
+          title: Text(t('Choose from gallery')),
           onTap: () => Navigator.of(context).pop(ImageSource.gallery),
         ),
       ]),
@@ -127,9 +133,9 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
       ? const [
           'Best days for a blade replacement at Natenstedt',
           'Draft a crane operation at Suderdeich',
-          'Crew 2 is off on Wednesday',
+          'Sara is off on Wednesday',
           'Plan the week',
-          'Crew status',
+          'Who is on a turbine now?',
         ]
       : const [
           'Can I do a tower inspection at Leiferde tomorrow?',
@@ -142,12 +148,18 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
     final app = context.watch<AppState>();
     final agent = app.assistant;
     final status = app.ai.onGroq
-        ? 'AI on Groq (test build) until the offline model is downloaded'
+        ? (app.ai.status == AiStatus.ready
+            ? 'Online AI (Groq) · switches to offline AI without internet'
+            : 'Online AI (Groq) · download the offline AI in Settings for no internet')
+        : app.ai.available && groqConfigured
+        ? 'No internet · offline AI on the phone'
         : app.ai.available
         ? (app.ai.loaded ? 'Offline AI ready · loaded' : 'Offline AI ready')
         : 'Keyword mode · download the assistant in Settings for photos and voice';
 
     return Scaffold(
+      // The tab screen around it already makes room for the keyboard.
+      resizeToAvoidBottomInset: false,
       body: SafeArea(
         child: Column(
           children: [
@@ -158,6 +170,18 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
                 children: [
                   if (widget.pushed) const BackLink('Task'),
                   LargeTitle('Assistant', subtitle: status),
+                  if (app.role == Role.manager && app.myDamageReports.isNotEmpty) ...[
+                    SectionHeader('Damage reports (${app.myDamageReports.length})'),
+                    for (final r in app.myDamageReports.take(3))
+                      _ReportCard(
+                        report: r,
+                        onOpen: () {
+                          app.markDamageReportsSeen();
+                          Navigator.of(context).push(MaterialPageRoute(builder: (_) => const WeekJobsScreen()));
+                        },
+                      ),
+                    const SizedBox(height: 8),
+                  ],
                   if (agent.messages.isEmpty) ...[
                     const SectionHeader('Try'),
                     Wrap(spacing: 8, runSpacing: 8, children: [
@@ -167,8 +191,10 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
                     const SizedBox(height: 12),
                     Text(
                       app.role == Role.manager
-                          ? 'Photo of damage? Attach it and the assistant drafts the repair job for you to confirm.'
-                          : 'Photo of damage? Attach it: the assistant suggests what it is and drafts a report for your manager.',
+                          ? 'Photo of a finished repair? Attach it for a "repair done?" note. '
+                              'Photo of a crane or vessel booking sheet? The assistant checks the weather on each booked day.'
+                          : 'Photo of damage? Attach it: the assistant suggests what it is and sends a report to your manager. '
+                              'Photo of the sky before climbing? It compares what you see with the forecast.',
                       style: AppText.footnote,
                     ),
                   ],
@@ -182,7 +208,7 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
                 child: Row(children: [
                   ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.memory(_photo!, width: 56, height: 56, fit: BoxFit.cover)),
                   const SizedBox(width: 8),
-                  const Expanded(child: Text('Photo attached', style: AppText.footnote)),
+                  Expanded(child: Text(t('Photo attached'), style: AppText.footnote)),
                   IconButton(icon: const Icon(Icons.close), onPressed: () => setState(() => _photo = null)),
                 ]),
               ),
@@ -195,7 +221,7 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
               ),
               child: Row(children: [
                 IconButton(
-                  tooltip: 'Photo',
+                  tooltip: t('Photo'),
                   icon: const Icon(Icons.add_a_photo_outlined, color: AppColors.accent),
                   onPressed: () async {
                     final p = await pickPhoto(context);
@@ -236,10 +262,10 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
                     child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2)),
                   )
                 else if (_text.text.isNotEmpty || _photo != null)
-                  IconButton(tooltip: 'Send', icon: const Icon(Icons.send, color: AppColors.accent), onPressed: () => _send(app))
+                  IconButton(tooltip: t('Send'), icon: const Icon(Icons.send, color: AppColors.accent), onPressed: () => _send(app))
                 else
                   IconButton(
-                    tooltip: 'Voice mode',
+                    tooltip: t('Voice mode'),
                     icon: const Icon(Icons.graphic_eq, color: AppColors.accent),
                     onPressed: () => Navigator.of(context, rootNavigator: true)
                         .push(MaterialPageRoute(fullscreenDialog: true, builder: (_) => const VoiceModeScreen())),
@@ -296,9 +322,9 @@ class _Bubble extends StatelessWidget {
           else if (m.text.isNotEmpty)
             Text(m.text, style: AppText.body),
           if (m.aiText && m.text != '…')
-            const Padding(
-              padding: EdgeInsets.only(top: 4),
-              child: Text('AI suggestion · a person checks before acting', style: AppText.caption),
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(t('AI suggestion · a person checks before acting'), style: AppText.caption),
             ),
           if (result != null) ...[
             const SizedBox(height: 8),
@@ -349,6 +375,64 @@ class _Bubble extends StatelessWidget {
               child: Text('🔧 ${m.trace.join(' · ')}', style: AppText.caption),
             ),
         ]),
+      ),
+    );
+  }
+}
+
+/// A technician's damage report on the manager's Assistant tab: who, what,
+/// where, when, the photo, and the drafted repair job.
+class _ReportCard extends StatelessWidget {
+  final DamageReport report;
+  final VoidCallback onOpen;
+
+  const _ReportCard({required this.report, required this.onOpen});
+
+  @override
+  Widget build(BuildContext context) {
+    final r = report;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
+        color: AppColors.card,
+        borderRadius: BorderRadius.circular(AppSizes.cardRadius),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(AppSizes.cardRadius),
+          onTap: onOpen,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (r.photo != null)
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Image.memory(base64Decode(r.photo!), width: 64, height: 64, fit: BoxFit.cover),
+                ),
+              if (r.photo != null) const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(children: [
+                    if (!r.seen)
+                      Container(
+                        margin: const EdgeInsets.only(right: 6),
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                        decoration: BoxDecoration(color: AppColors.noGo, borderRadius: BorderRadius.circular(6)),
+                        child: Text('NEW', style: AppText.caption.copyWith(color: Colors.white)),
+                      ),
+                    Expanded(child: Text(r.summary, style: AppText.headline)),
+                  ]),
+                  const SizedBox(height: 2),
+                  Text('${r.technician} · ${r.siteLabel} · ${formatDate(r.sentAt)} ${formatClock(r.sentAt)}',
+                      style: AppText.footnote),
+                  Text(
+                    r.taskLabel == null ? 'You decide the repair.' : 'Draft job: ${r.taskLabel}. Tap to plan it.',
+                    style: AppText.footnote.copyWith(color: AppColors.accent),
+                  ),
+                  if (r.repairNote != null) Text(r.repairNote!, style: AppText.footnote),
+                ]),
+              ),
+            ]),
+          ),
+        ),
       ),
     );
   }

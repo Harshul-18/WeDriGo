@@ -19,6 +19,11 @@ android {
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.example.wedrigo"
+        // Optional second install next to the normal app:
+        // flutter run --android-project-arg=idSuffix=.next
+        val idSuffix = (project.findProperty("idSuffix") as String?) ?: ""
+        applicationIdSuffix = idSuffix
+        manifestPlaceholders["appLabel"] = if (idSuffix.isEmpty()) "WeDriGo" else "WeDriGo New"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = 30 // flutter_gemma (.litertlm) and its speech package need Android 11+

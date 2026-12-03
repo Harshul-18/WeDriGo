@@ -6,7 +6,7 @@
 //   only when the phone has been out of contact for 30 minutes, or the
 //   climb-down is less than 30 minutes away.
 // - An alert that is not confirmed within 5 minutes is escalated to the
-//   supervisor. A crew not checked out 15 minutes after "be down by" is
+//   supervisor. A technician not checked out 15 minutes after "be down by" is
 //   reported as overdue.
 
 import 'package:flutter/foundation.dart';
@@ -16,6 +16,7 @@ import '../core/format.dart';
 import '../core/rules.dart';
 import '../core/weather.dart';
 import 'demo_clock.dart';
+import 'people.dart';
 import 'repositories.dart';
 import '../core/i18n.dart';
 
@@ -52,13 +53,13 @@ enum AlertChannel {
   const AlertChannel(this.label);
 }
 
-/// What the supervisor sees for a crew on site.
-enum CrewStatus { ok, climbingDown, noReply, overdue, done }
+/// What the supervisor sees for a technician on site.
+enum TechnicianStatus { ok, climbingDown, noReply, overdue, done }
 
-/// A task a crew has started.
+/// A task a technician has started.
 class CheckIn {
   final String id;
-  final String crew;
+  final String technician;
   final String siteId;
   final String siteLabel;
   final String taskId;
@@ -68,7 +69,7 @@ class CheckIn {
   final Duration descent;
   final String? assignedJobId;
 
-  /// True for other crews added by the demo panel.
+  /// True for other technicians added by the demo panel.
   final bool simulated;
 
   /// Time to be on the ground, as the control room knows it.
@@ -102,7 +103,7 @@ class CheckIn {
 
   CheckIn({
     required this.id,
-    required this.crew,
+    required this.technician,
     required this.siteId,
     required this.siteLabel,
     required this.taskId,
@@ -140,19 +141,19 @@ class CheckIn {
   /// True while an alert rings and nobody has confirmed it.
   bool get alertRinging => alertSince != null && alertConfirmedAt == null;
 
-  CrewStatus statusAt(DateTime now) {
-    if (!active) return CrewStatus.done;
-    if (now.isAfter(mustBeDownBy.add(overdueGrace))) return CrewStatus.overdue;
-    if (escalated && alertRinging) return CrewStatus.noReply;
-    if (alertConfirmedAt != null) return CrewStatus.climbingDown;
-    return CrewStatus.ok;
+  TechnicianStatus statusAt(DateTime now) {
+    if (!active) return TechnicianStatus.done;
+    if (now.isAfter(mustBeDownBy.add(overdueGrace))) return TechnicianStatus.overdue;
+    if (escalated && alertRinging) return TechnicianStatus.noReply;
+    if (alertConfirmedAt != null) return TechnicianStatus.climbingDown;
+    return TechnicianStatus.ok;
   }
 
   Map<String, dynamic> toJson() {
     String? t(DateTime? d) => d?.toIso8601String();
     return {
       'id': id,
-      'crew': crew,
+      'technician': technician,
       'siteId': siteId,
       'siteLabel': siteLabel,
       'taskId': taskId,
@@ -187,7 +188,7 @@ class CheckIn {
     DateTime? t(String k) => j[k] == null ? null : DateTime.parse(j[k] as String).toUtc();
     return CheckIn(
       id: j['id'] as String,
-      crew: j['crew'] as String,
+      technician: (j['technician'] ?? j['crew']) as String, // 'crew': older versions
       siteId: j['siteId'] as String,
       siteLabel: j['siteLabel'] as String,
       taskId: j['taskId'] as String,
@@ -320,10 +321,10 @@ class ControlRoom extends ChangeNotifier {
   int get pushCount => _events.where((e) => e.channel == AlertChannel.push).length;
   double get smsCostUsd => _events.fold(0, (sum, e) => sum + e.costUsd);
 
-  /// The active task of [crew] on this phone, if any.
-  CheckIn? activeFor(String crew) {
+  /// The active task of [technician] on this phone, if any.
+  CheckIn? activeFor(String technician) {
     for (final c in _checkIns) {
-      if (c.active && !c.simulated && c.crew == crew) return c;
+      if (c.active && !c.simulated && c.technician == technician) return c;
     }
     return null;
   }
@@ -335,10 +336,10 @@ class ControlRoom extends ChangeNotifier {
     return null;
   }
 
-  /// Crews whose alert was escalated or who are overdue.
+  /// Technicians whose alert was escalated or who are overdue.
   List<CheckIn> get needAttention => [
         for (final c in active)
-          if (c.statusAt(now) == CrewStatus.noReply || c.statusAt(now) == CrewStatus.overdue) c,
+          if (c.statusAt(now) == TechnicianStatus.noReply || c.statusAt(now) == TechnicianStatus.overdue) c,
       ];
 
   Future<void> load() async {
@@ -367,6 +368,14 @@ class ControlRoom extends ChangeNotifier {
     });
   }
 
+  /// A simulated SMS from the technician's phone, e.g. to their site
+  /// manager. Logged with its cost like the app's own SMS alerts.
+  Future<void> sendSms(String to, String text) async {
+    _log(AlertChannel.sms, 'To $to: $text', cost: smsPriceUsd);
+    notifyListeners();
+    await _save();
+  }
+
   void _log(AlertChannel channel, String text, {CheckIn? c, double cost = 0}) {
     _events.insert(0, AlertEvent(now, channel, text, checkInId: c?.id, costUsd: cost));
   }
@@ -376,7 +385,7 @@ class ControlRoom extends ChangeNotifier {
   Future<CheckIn> checkIn(
     Assessment a,
     ForecastSnapshot snapshot, {
-    required String crew,
+    required String technician,
     required Duration descent,
     String? assignedJobId,
   }) async {
@@ -385,7 +394,7 @@ class ControlRoom extends ChangeNotifier {
     if (now.isBefore(slot.start)) clock.jumpTo(slot.start);
     final c = CheckIn(
       id: 'c${_nextId++}',
-      crew: crew,
+      technician: technician,
       siteId: a.site.id,
       siteLabel: a.site.label,
       taskId: a.task.id,
@@ -406,8 +415,8 @@ class ControlRoom extends ChangeNotifier {
     _log(
       AlertChannel.checkIn,
       _phoneOnline
-          ? '$crew started ${c.taskLabel} at ${c.siteLabel}, down by ${formatClock(c.mustBeDownBy)}.'
-          : '$crew started ${c.taskLabel}; the check-in waits for a connection.',
+          ? '$technician started ${c.taskLabel} at ${c.siteLabel}, down by ${formatClock(c.mustBeDownBy)}.'
+          : '$technician started ${c.taskLabel}; the check-in waits for a connection.',
       c: c,
     );
     tick();
@@ -418,7 +427,7 @@ class ControlRoom extends ChangeNotifier {
   Future<CheckIn> checkOut(String id) async {
     final c = byId(id)!;
     c.checkedOutAt = now;
-    _log(AlertChannel.checkIn, '${c.crew} is down safely and checked out of ${c.taskLabel}.', c: c);
+    _log(AlertChannel.checkIn, '${c.technician} is down safely and checked out of ${c.taskLabel}.', c: c);
     await _save();
     return c;
   }
@@ -430,7 +439,7 @@ class ControlRoom extends ChangeNotifier {
     c.alertConfirmedAt = now;
     _log(
       AlertChannel.reply,
-      '${c.crew} confirmed: climbing down. Site manager informed (simulated).',
+      '${c.technician} confirmed: climbing down. Supervisor informed (simulated).',
       c: c,
     );
     await _save();
@@ -440,7 +449,7 @@ class ControlRoom extends ChangeNotifier {
   Future<void> cancelCheckIn(String id) async {
     final c = byId(id)!;
     _checkIns.remove(c);
-    _log(AlertChannel.checkIn, '${c.crew} cancelled ${c.taskLabel} right after starting.');
+    _log(AlertChannel.checkIn, '${c.technician} cancelled ${c.taskLabel} right after starting.');
     await _save();
   }
 
@@ -450,15 +459,15 @@ class ControlRoom extends ChangeNotifier {
     c.escalated = true;
     _log(
       AlertChannel.escalation,
-      '${c.crew} reported a problem by voice ("$said"). Site manager: call them on the site radio now.',
+      '${c.technician} reported a problem by voice ("$said"). Site manager: call them on the site radio now.',
       c: c,
     );
     await _save();
   }
 
   /// Help asked from the assistant with no task running.
-  Future<void> helpRequest(String crew, String reason) async {
-    _log(AlertChannel.escalation, '$crew asked for help from the assistant ("$reason"). Site manager: call them now.');
+  Future<void> helpRequest(String who, String reason) async {
+    _log(AlertChannel.escalation, '$who asked for help from the assistant ("$reason"). Site manager: call them now.');
     await _save();
   }
 
@@ -468,7 +477,7 @@ class ControlRoom extends ChangeNotifier {
     final c = byId(id)!;
     _log(
       AlertChannel.reply,
-      '${c.crew} asked for ${minutes == null ? 'more time' : '$minutes more min'}. '
+      '${c.technician} asked for ${minutes == null ? 'more time' : '$minutes more min'}. '
       '${weatherHolds ? 'The weather holds longer, but' : 'The weather does not allow it, so'} '
       'they must be down by ${formatClock(c.phoneDownBy)}. Treated as confirmed.',
       c: c,
@@ -481,7 +490,7 @@ class ControlRoom extends ChangeNotifier {
     final c = byId(id)!;
     c.smsRepliedAt = now;
     c.lastSyncAt = now;
-    _log(AlertChannel.reply, '${c.crew} replied OK by SMS.', c: c);
+    _log(AlertChannel.reply, '${c.technician} replied OK by SMS.', c: c);
     await confirmAlert(id);
     await _save();
   }
@@ -496,7 +505,7 @@ class ControlRoom extends ChangeNotifier {
         c.offlineSince = null;
         c.backOnlineAt = now;
         c.forecastCheckedAt = now;
-        _log(AlertChannel.checkIn, '${c.crew} is back online.', c: c);
+        _log(AlertChannel.checkIn, '${c.technician} is back online.', c: c);
       } else {
         c.offlineSince = now;
         c.backOnlineAt = null;
@@ -531,7 +540,7 @@ class ControlRoom extends ChangeNotifier {
     c.smsSentAt = now;
     c.smsText = text;
     c.smsRepliedAt = null;
-    _log(AlertChannel.sms, 'To ${c.crew} lead: $text', c: c, cost: smsPriceUsd);
+    _log(AlertChannel.sms, 'To ${c.technician}: $text', c: c, cost: smsPriceUsd);
     _phoneLearns(c, text);
   }
 
@@ -563,7 +572,7 @@ class ControlRoom extends ChangeNotifier {
       if (!c.alarmRung && !now.isBefore(c.climbDownAt)) {
         c.alarmRung = true;
         _startAlert(c, 'Climb-down alarm. Be down by ${formatClock(c.phoneDownBy)}.');
-        _log(AlertChannel.local, '${c.crew}: climb-down alarm rang on the phone.', c: c);
+        _log(AlertChannel.local, '${c.technician}: climb-down alarm rang on the phone.', c: c);
         changed = true;
       }
 
@@ -572,8 +581,8 @@ class ControlRoom extends ChangeNotifier {
         c.escalated = true;
         _log(
           AlertChannel.escalation,
-          'No confirmation from ${c.crew} in ${replyTimeout.inMinutes} min. '
-          'Site manager: call them on the site radio.',
+          'No confirmation from ${c.technician} in ${replyTimeout.inMinutes} min. '
+          'Supervisor: call them on the site radio.',
           c: c,
         );
         changed = true;
@@ -583,8 +592,8 @@ class ControlRoom extends ChangeNotifier {
         c.overdueAlerted = true;
         _log(
           AlertChannel.overdue,
-          '${c.crew} has not checked out ${overdueGrace.inMinutes} min after '
-          '"be down by" ${formatClock(c.mustBeDownBy)}. Site manager alerted.',
+          '${c.technician} has not checked out ${overdueGrace.inMinutes} min after '
+          '"be down by" ${formatClock(c.mustBeDownBy)}. Supervisor alerted.',
           c: c,
         );
         changed = true;
@@ -613,7 +622,7 @@ class ControlRoom extends ChangeNotifier {
       c.mustBeDownBy = breach.time;
       if (_phoneOnline) {
         final text = updatePushText(breach);
-        _log(AlertChannel.push, 'To ${c.crew}: $text', c: c);
+        _log(AlertChannel.push, 'To ${c.technician}: $text', c: c);
         _phoneLearns(c, text);
       } else {
         final text = updateSmsText(c, breach);
@@ -623,7 +632,7 @@ class ControlRoom extends ChangeNotifier {
           c.pendingUpdate = text;
           _log(
             AlertChannel.push,
-            'Queued for ${c.crew}: no data since ${formatClock(c.lastSyncAt)}. '
+            'Queued for ${c.technician}: no data since ${formatClock(c.lastSyncAt)}. '
             'Goes by SMS at ${formatClock(c.lastSyncAt.add(syncTimeout))} at the latest.',
             c: c,
           );
@@ -639,14 +648,14 @@ class ControlRoom extends ChangeNotifier {
     return (checked: checked.length, worse: worse);
   }
 
-  /// Adds other crews for the Crews tab (clearly simulated): Crew 1 working,
-  /// Crew 3 checked out.
-  Future<void> seedOtherCrews(Site site, Map<String, TaskRule> tasks) async {
-    String label(String id, String fallback) => tasks[id]?.name ?? fallback;
+  /// Adds two demo technicians for the Technicians tab (clearly simulated):
+  /// one working, one checked out.
+  Future<void> seedOtherTechnicians(Site site, Map<String, TaskRule> tasks) async {
+    String label(String id, String fallback) => tasks[id]?.label ?? fallback;
     final t = now;
     _checkIns.add(CheckIn(
       id: 'c${_nextId++}',
-      crew: 'Crew 1',
+      technician: demoTechnicians[0].name,
       siteId: site.id,
       siteLabel: site.label,
       taskId: 'tower_inspection',
@@ -663,7 +672,7 @@ class ControlRoom extends ChangeNotifier {
     ));
     _checkIns.add(CheckIn(
       id: 'c${_nextId++}',
-      crew: 'Crew 3',
+      technician: demoTechnicians[2].name,
       siteId: site.id,
       siteLabel: site.label,
       taskId: 'site_access',

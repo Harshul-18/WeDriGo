@@ -7,6 +7,7 @@ import 'dart:typed_data';
 
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
+import '../../core/i18n.dart';
 import 'package:provider/provider.dart';
 
 import '../../ai/agent.dart';
@@ -201,7 +202,7 @@ class _VoiceModeScreenState extends State<VoiceModeScreen> {
           child: Column(
             children: [
               Row(children: [
-                const Text('Voice', style: TextStyle(fontFamily: 'Inter', fontSize: 22, fontWeight: FontWeight.w700, color: Colors.white)),
+                Text(t('Voice'), style: TextStyle(fontFamily: 'Inter', fontSize: 22, fontWeight: FontWeight.w700, color: Colors.white)),
                 const Spacer(),
                 Text('AI outputs ${app.ai.outputs} · rejected ${app.ai.rejected}', style: AppText.caption.copyWith(color: Colors.white54)),
               ]),
@@ -225,7 +226,7 @@ class _VoiceModeScreenState extends State<VoiceModeScreen> {
                             child: FilledButton.icon(
                               onPressed: _phase == _Phase.thinking ? null : _askAboutView,
                               icon: const Icon(Icons.center_focus_strong),
-                              label: const Text('Ask about this view'),
+                              label: Text(t('Ask about this view')),
                             ),
                           ),
                         ),
@@ -249,7 +250,7 @@ class _VoiceModeScreenState extends State<VoiceModeScreen> {
                       ),
               ),
               const SizedBox(height: 12),
-              Text(label, style: AppText.headline.copyWith(color: color == AppColors.grey ? Colors.white70 : color)),
+              Text(t(label), style: AppText.headline.copyWith(color: color == AppColors.grey ? Colors.white70 : color)),
               const SizedBox(height: 8),
               if (_heard.isNotEmpty) Text('You: $_heard', textAlign: TextAlign.center, style: AppText.subhead.copyWith(color: Colors.white70)),
               if (_answer.isNotEmpty)
@@ -261,12 +262,12 @@ class _VoiceModeScreenState extends State<VoiceModeScreen> {
                 Padding(
                   padding: const EdgeInsets.only(top: 10),
                   child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    FilledButton(onPressed: () => _handle('yes'), child: const Text('Confirm')),
+                    FilledButton(onPressed: () => _handle('yes'), child: Text(t('Confirm'))),
                     const SizedBox(width: 12),
                     OutlinedButton(
                       style: OutlinedButton.styleFrom(foregroundColor: Colors.white),
                       onPressed: () => _handle('no'),
-                      child: const Text('Cancel'),
+                      child: Text(t('Cancel')),
                     ),
                   ]),
                 ),
@@ -320,6 +321,6 @@ class _RoundButton extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 6),
-        Text(label, style: AppText.caption.copyWith(color: Colors.white70)),
+        Text(t(label), style: AppText.caption.copyWith(color: Colors.white70)),
       ]);
 }

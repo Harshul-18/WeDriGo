@@ -58,6 +58,7 @@ class PillButton extends StatelessWidget {
 }
 
 /// A grey rounded value that opens a picker, e.g. "Tomorrow" or "08:00".
+/// The visible pill stays compact; the touch target is 48 dp tall.
 class PickerPill extends StatelessWidget {
   final String label;
   final VoidCallback? onTap;
@@ -65,15 +66,28 @@ class PickerPill extends StatelessWidget {
   const PickerPill(this.label, {super.key, this.onTap});
 
   @override
-  Widget build(BuildContext context) => Material(
-        color: AppColors.fill,
-        borderRadius: BorderRadius.circular(10),
+  Widget build(BuildContext context) => Semantics(
+        button: true,
         child: InkWell(
           borderRadius: BorderRadius.circular(10),
           onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            child: Text(t(label), style: AppText.body),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: AppSizes.touch),
+            child: Align(
+              widthFactor: 1,
+              child: DecoratedBox(
+                decoration: BoxDecoration(color: AppColors.fill, borderRadius: BorderRadius.circular(10)),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  child: Text(
+                    t(label),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppText.body.copyWith(fontFeatures: tabularFigures),
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
       );

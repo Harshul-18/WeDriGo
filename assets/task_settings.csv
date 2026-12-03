@@ -1,0 +1,9 @@
+# Time to get down or to safety after each task, in minutes (placeholder values; 20 if empty).
+# Used only for the climb-down alarm. It never changes Go, Delay or No-Go, or the working window.
+task_id,get_down_minutes
+site_access,30
+major_corrective_maintenance,30
+crane_operation,20
+blade_replacement,30
+blade_delamination_repair,20
+tower_inspection,15

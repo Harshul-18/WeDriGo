@@ -1,14 +1,14 @@
 # Organisers' thresholds (HackSTEM challenge details). Working hours 08:00-17:00 UTC, every day.
 # tp limits are in mm/h: tp_1h is the 1-hour sum of the 10-minute tp (confirm with the organisers). ia_bld1 "0, no icing" is written as <= 0.
 task_id,role,task,window_hours,variable,operator,threshold,unit
-site_access,manager,Site access and authorisation,period,ws_100m,<=,15,m/s
-site_access,manager,Site access and authorisation,period,wg_100m,<=,20,m/s
-site_access,manager,Site access and authorisation,period,lpi,<,75,%
-site_access,manager,Site access and authorisation,period,tp_1h,<,2,mm/h
-site_access,manager,Site access and authorisation,period,ia_bld1,<=,0,kg/m²
-site_access,manager,Site access and authorisation,period,t_2m,<,32,°C
-site_access,manager,Site access and authorisation,period,t_2m,>,-10,°C
-site_access,manager,Site access and authorisation,period,r_100m,<,99,%
+site_access,manager,Site access and authorization,period,ws_100m,<=,15,m/s
+site_access,manager,Site access and authorization,period,wg_100m,<=,20,m/s
+site_access,manager,Site access and authorization,period,lpi,<,75,%
+site_access,manager,Site access and authorization,period,tp_1h,<,2,mm/h
+site_access,manager,Site access and authorization,period,ia_bld1,<=,0,kg/m²
+site_access,manager,Site access and authorization,period,t_2m,<,32,°C
+site_access,manager,Site access and authorization,period,t_2m,>,-10,°C
+site_access,manager,Site access and authorization,period,r_100m,<,99,%
 major_corrective_maintenance,manager,Major corrective maintenance,5,ws_100m,<=,12,m/s
 major_corrective_maintenance,manager,Major corrective maintenance,5,wg_100m,<=,15,m/s
 major_corrective_maintenance,manager,Major corrective maintenance,5,lpi,<,25,%

@@ -34,15 +34,15 @@ enum Comparison {
 
 const Map<String, String> variableLabels = {
   'ws_10m': 'Wind speed',
-  'r_100m': 'Relative humidity at 100 m',
-  'ws_100m': 'Wind speed at 100 m',
+  'ws_100m': 'Wind speed',
   'wg_10m': 'Wind gusts',
-  'wg_100m': 'Wind gusts at 100 m',
+  'wg_100m': 'Wind gusts',
   'lpi': 'Lightning probability',
   'tp': 'Precipitation (10 min)',
-  'tp_1h': 'Precipitation (1 h)',
+  'tp_1h': 'Precipitation per hour',
   't_2m': 'Temperature',
   'r_50m': 'Relative humidity at 50 m',
+  'r_100m': 'Relative humidity',
   'rh_2m': 'Relative humidity',
   'd_2m': 'Dew point',
   'heat_index': 'Heat index',
@@ -65,7 +65,14 @@ class LimitRule {
     this.unit = '',
   });
 
-  String get label => t(variableLabels[variable] ?? variable);
+  String get label {
+    // Tasks have an upper and a lower temperature limit; name them apart.
+    if (variable == 't_2m') return t(isUpperLimit ? 'Max temperature' : 'Min temperature');
+    return t(variableLabels[variable] ?? variable);
+  }
+
+  /// The forecast variable this limit reads.
+  String get sourceVariable => variable;
 
   /// The value this limit checks in one forecast step, or null when missing.
   double? valueIn(Map<String, double> values) => values[variable];
@@ -89,7 +96,32 @@ class LimitRule {
 
   String get unitSuffix => unit.isEmpty ? '' : ' $unit';
 
+  /// [unitSuffix] for the screen: a non-breaking space before the unit and a
+  /// word joiner after "/", so "12 m/s" and "0 kg/m²" never wrap.
+  String get unitShown => unit.isEmpty ? '' : '\u00A0${unit.replaceAll('/', '/\u2060')}';
+
   String get limitText => '${op.symbol} ${formatNumber(threshold)}$unitSuffix';
+
+  /// [limitText] with ≤ and ≥ instead of the CSV's <= and >=, for people.
+  String get limitShown {
+    final sign = switch (op) {
+      Comparison.lt => '<',
+      Comparison.le => '≤',
+      Comparison.gt => '>',
+      Comparison.ge => '≥',
+    };
+    return '$sign\u00A0${formatNumber(threshold)}$unitShown';
+  }
+}
+
+class TaskSettings {
+  /// Time to get down or to safety after this task. Sets when the
+  /// climb-down alarm rings; never changes a decision.
+  final Duration? getDown;
+
+  const TaskSettings({this.getDown});
+
+  static const none = TaskSettings();
 }
 
 /// A task with the continuous weather window it needs.
@@ -107,12 +139,16 @@ class TaskRule {
   final Duration? window;
   final List<LimitRule> limits;
 
+  /// Settings that never change a decision (time to get down).
+  final TaskSettings settings;
+
   const TaskRule({
     required this.id,
     required String label,
     required this.role,
     required this.window,
     required this.limits,
+    this.settings = TaskSettings.none,
   }) : name = label;
 
   bool get coversWorkingPeriod => window == null;
@@ -121,7 +157,21 @@ class TaskRule {
       window == null ? 'whole working period' : formatDuration(window!);
 
   /// Forecast variables the limits read.
-  Set<String> get variables => {for (final l in limits) l.variable};
+  Set<String> get variables => {for (final l in limits) l.sourceVariable};
+
+  /// Time to get down after this task (task_settings.csv), 20 min if unset.
+  /// Only sets when the climb-down alarm rings; never changes a decision.
+  Duration get getDown => settings.getDown ?? const Duration(minutes: 20);
+
+  /// Only the organisers' limits decide, so there are no extra checks.
+  bool get hasExtraChecks => false;
+
+  /// The task with the organisers' limits only (the same task).
+  TaskRule get organiserRule => this;
+
+  /// The task with [s] applied. Settings never add limits.
+  TaskRule withSettings(TaskSettings s) =>
+      TaskRule(id: id, label: name, role: role, window: window, limits: limits, settings: s);
 }
 
 
@@ -351,6 +401,23 @@ Map<String, Site> parseSitesCsv(String csv) {
   return sites;
 }
 
+/// Parses rows of `task_id,get_down_minutes`. An empty cell means 20 min.
+Map<String, TaskSettings> parseTaskSettingsCsv(String csv) {
+  final lines = _csvLines(csv, []);
+  if (lines.isEmpty) return const {};
+  final header = lines.first.cells;
+  final cTask = _columnFinder(header, 'task settings CSV')('task_id');
+  final cGetDown = header.indexOf('get_down_minutes');
+  final out = <String, TaskSettings>{};
+  for (final line in lines.skip(1)) {
+    final cell = cGetDown < line.cells.length ? line.cells[cGetDown] : '';
+    final minutes = cell.isEmpty ? null : double.tryParse(cell);
+    out[line.cells[cTask]] =
+        TaskSettings(getDown: minutes == null ? null : Duration(minutes: minutes.round()));
+  }
+  return out;
+}
+
 String _fingerprint(String text) {
   var hash = 0x811c9dc5;
   for (final unit in text.codeUnits) {
@@ -364,13 +431,18 @@ String _fingerprint(String text) {
 RuleSet buildRuleSet({
   required String thresholdsCsv,
   required String sitesCsv,
+  String settingsCsv = '',
 }) {
   final parsed = parseThresholdsCsv(thresholdsCsv);
   final sites = parseSitesCsv(sitesCsv);
+  final settings = parseTaskSettingsCsv(settingsCsv);
   if (parsed.tasks.isEmpty) throw const FormatException('no tasks in thresholds CSV');
   if (sites.isEmpty) throw const FormatException('no sites in sites CSV');
   return RuleSet(
-    tasks: parsed.tasks,
+    tasks: {
+      for (final e in parsed.tasks.entries)
+        e.key: settings[e.key] == null ? e.value : e.value.withSettings(settings[e.key]!),
+    },
     sites: sites,
     notes: parsed.notes,
     fingerprint: _fingerprint(thresholdsCsv),
@@ -381,4 +453,5 @@ RuleSet buildRuleSet({
 Future<RuleSet> loadRuleSet() async => buildRuleSet(
       thresholdsCsv: await rootBundle.loadString('assets/thresholds.csv'),
       sitesCsv: await rootBundle.loadString('assets/sites.csv'),
+      settingsCsv: await rootBundle.loadString('assets/task_settings.csv'),
     );

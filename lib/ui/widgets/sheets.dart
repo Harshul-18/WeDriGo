@@ -52,19 +52,27 @@ class SheetHeader extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
         child: Row(
           children: [
+            // Side links shrink to fit, so a long word (e.g. "Abbrechen")
+            // never wraps letter by letter.
             Expanded(
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: TextLink('Cancel', style: AppText.body, onTap: () => Navigator.of(context).pop()),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: TextLink('Cancel', style: AppText.body, onTap: () => Navigator.of(context).pop()),
+                ),
               ),
             ),
-            Text(t(title), style: AppText.headline),
+            Flexible(
+              flex: 2,
+              child: Text(t(title), style: AppText.headline, textAlign: TextAlign.center, maxLines: 2),
+            ),
             Expanded(
               child: Align(
                 alignment: Alignment.centerRight,
                 child: actionLabel == null
                     ? const SizedBox()
-                    : TextLink(actionLabel!, style: AppText.headline, onTap: onAction),
+                    : FittedBox(fit: BoxFit.scaleDown, child: TextLink(actionLabel!, style: AppText.headline, onTap: onAction)),
               ),
             ),
           ],

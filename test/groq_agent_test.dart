@@ -1,3 +1,6 @@
+@Tags(['live'])
+library;
+
 // Tests the Assistant tab's thinking step on Groq, on this computer, with
 // casual, human-style messages and multi-turn conversations.
 // The real agent, tools and engine run; only the model is on Groq.
@@ -25,7 +28,7 @@ void main() {
   test('assistant on Groq: humanized multi-turn chats', () async {
     SharedPreferences.setMockInitialValues({});
     final app = await AppState.load();
-    expect(app.ai.available, isTrue, reason: 'Pass --dart-define=AI_THINK=groq and GROQ_API_KEY');
+    expect(app.ai.available, isTrue, reason: 'Pass --dart-define=GROQ_API_KEY');
     final misses = <String>[];
 
     /// Sends [text]; [want] is the tool we expect ('' = a question back, no tool).

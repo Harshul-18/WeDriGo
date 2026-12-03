@@ -107,7 +107,7 @@ void main() {
     final messages = sent['messages'] as List;
     expect(messages.first['content'], contains('Examples:'));
     expect(messages.last['content'], contains('Blattreparatur'));
-    expect(sent['max_tokens'], 500);
+    expect(sent['max_tokens'], 1000); // 500 for the answer + 500 for thinking
     expect(d.taskId, 'blade_delamination_repair');
     expect(d.start, const TimeOfDay(hour: 7, minute: 30));
     expect(d.climbDownMinutes, 10);

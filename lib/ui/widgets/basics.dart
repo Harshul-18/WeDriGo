@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../data/repositories.dart';
+import '../../state/app_state.dart';
 import '../theme.dart';
 import '../../core/i18n.dart';
 
@@ -31,7 +33,11 @@ class InsetCard extends StatelessWidget {
     return Container(
       padding: padding,
       clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(AppSizes.cardRadius)),
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(AppSizes.cardRadius),
+        border: Border.all(color: AppColors.cardBorder),
+      ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: items),
     );
   }
@@ -98,7 +104,14 @@ class ListRow extends StatelessWidget {
                   ),
                   if (value != null) ...[
                     const SizedBox(width: 8),
-                    Text(t(value!), style: AppText.body.copyWith(color: AppColors.secondary)),
+                    Flexible(
+                      child: Text(
+                        t(value!),
+                        textAlign: TextAlign.right,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppText.body.copyWith(color: AppColors.secondary),
+                      ),
+                    ),
                   ],
                   if (trailing != null) ...[const SizedBox(width: 8), trailing!],
                   if (checked) const Icon(Icons.check, color: AppColors.accent, size: 24),
@@ -214,7 +227,7 @@ class LargeTitle extends StatelessWidget {
             GestureDetector(onLongPress: onLongPress, child: Text(t(title), style: AppText.largeTitle)),
             if (subtitle != null) ...[
               const SizedBox(height: 2),
-              Text(subtitle!, style: AppText.subhead),
+              Text(t(subtitle!), style: AppText.subhead),
             ],
           ],
         ),
@@ -251,6 +264,20 @@ void showToast(BuildContext context, String message) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text(t(message))));
+}
+
+/// Takes [job] back and offers Undo, which puts it back unchanged.
+Future<void> unassignWithUndo(BuildContext context, AppState app, AssignedJob job) async {
+  final messenger = ScaffoldMessenger.of(context);
+  await app.unassign(job.id);
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(
+      content: Text('Unassigned ${job.assignee} from ${job.taskLabel}.'),
+      duration: const Duration(seconds: 6),
+      persist: false, // never cover the status card for long
+      action: SnackBarAction(label: 'Undo', textColor: Colors.white, onPressed: () => app.restoreJob(job)),
+    ));
 }
 
 /// A simple message dialog in the app's style.

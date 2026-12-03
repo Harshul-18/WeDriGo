@@ -10,8 +10,8 @@ enum AiSource {
   rules;
 
   String get label => switch (this) {
-        AiSource.groq => 'AI · $groqModel $aiRoute · checked against the forecast',
-        AiSource.rules => 'Computed from the forecast · works offline',
+        AiSource.groq => 'In plain words by AI (online) · checked against the forecast',
+        AiSource.rules => 'Written on this phone from the forecast (no AI)',
       };
 }
 
@@ -50,11 +50,13 @@ String _languageRule(AiLanguage language) => language == AiLanguage.english
         'in English exactly as written, and keep every time as written.';
 
 String _explainSystem(AiLanguage language) =>
-    'You explain a wind-farm weather check to the person in the role given in the JSON. '
-    'A site technician needs what to do on site; a site manager needs the scheduling consequence. '
-    'Use only the facts in the JSON. Repeat the decision exactly as given: Go, Delay, or No-Go. '
+    'You explain a wind-farm weather check to a field worker with no weather training. '
+    'Use everyday words: say "wind gusts too strong" instead of "gusts at 100 m: 12.3 m/s", '
+    'and leave out numbers that are not needed. '
+    'Use only the facts in the JSON. Say the decision exactly as given: Go, Delay, or No-Go. '
+    'Then say why in plain words and what to do next. '
     'Do not invent times, values or hazards. Keep times in UTC as written. '
-    'At most three short sentences. Do not say the work is authorised; '
+    'At most two short sentences. Do not say the work is authorised; '
     'the site supervisor gives final authorisation. ${_languageRule(language)}';
 
 String _askSystem(AiLanguage language) =>
@@ -153,6 +155,11 @@ Future<AiText> _translate(String text, AiLanguage language) async {
   }
 }
 
+/// [text] in [language], translated by the AI. Returns the English text
+/// when the AI is not connected or the translation changed a time or a
+/// decision word.
+Future<AiText> translateText(String text, AiLanguage language) => _translate(text, language);
+
 /// AI rewrite of the rule-based reason. Falls back to the rule text when
 /// the AI is unavailable, the reply states a different decision, or it
 /// names a time or day that is not in the facts.
@@ -161,7 +168,7 @@ Future<AiText> explainAssessment(
   Duration? climbDown,
   AiLanguage language = AiLanguage.english,
 }) async {
-  final fallback = AiText(templateExplanation(a), AiSource.rules);
+  final fallback = AiText(whyText(a), AiSource.rules);
   if (!aiConfigured) return fallback;
   try {
     final facts = jsonEncode(assessmentFacts(a, climbDown: climbDown));
@@ -223,6 +230,7 @@ final RegExp _earliestQuestion = RegExp(
 
 /// A computed answer to "can I move it to Thursday?" or "what is the
 /// earliest window?", built only from [outlook]. Null for other questions.
+/// Times are the site's local time, like everywhere else in the app.
 String? whatIfAnswer(String question, Assessment a, List<DayOutlook> outlook) {
   if (outlook.isEmpty) return null;
   final need = '${describeNeed(a)} continuous window';

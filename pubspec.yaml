@@ -48,6 +48,8 @@ dependencies:
   flutter_gemma_litertlm: ^1.8.6
   camera: ^0.12.2
   image_picker: ^1.2.4
+  # Browser download for the calendar export (already used by Flutter web).
+  web: ^1.1.2
 
 dev_dependencies:
   flutter_test:
@@ -75,7 +77,8 @@ flutter:
     - assets/thresholds.csv
     - assets/sites.csv
     - assets/scenarios.csv
-    - assets/crews.csv
+    - assets/icon.png
+    - assets/task_settings.csv
     - assets/demo_forecast.json
 
   fonts:

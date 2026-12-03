@@ -60,7 +60,7 @@ Future<(ControlRoom, CheckIn)> started() async {
   SharedPreferences.setMockInitialValues({});
   final clock = DemoClock()..jumpTo(eight.subtract(const Duration(minutes: 30)));
   final room = ControlRoom(clock, LocalControlRoomRepository());
-  final c = await room.checkIn(assess(good), snapshot, crew: 'Crew B', descent: descent);
+  final c = await room.checkIn(assess(good), snapshot, technician: 'Max Schulz', descent: descent);
   return (room, c);
 }
 
@@ -100,7 +100,7 @@ void main() {
 
       await room.advanceClock(const Duration(minutes: 30));
       expect(room.events.first.channel, AlertChannel.overdue);
-      expect(c.statusAt(room.now), CrewStatus.overdue);
+      expect(c.statusAt(room.now), TechnicianStatus.overdue);
     });
 
     test('confirming the alarm stops the escalation', () async {

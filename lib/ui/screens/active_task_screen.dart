@@ -297,7 +297,9 @@ class _ActiveTaskScreenState extends State<ActiveTaskScreen> {
                         PillButton(
                           t('Call {name}', {'name': siteManagerOf(app.profile).name}),
                           style: PillStyle.plain,
-                          onPressed: () => callNumber(context, app.profile!.supervisorPhone),
+                          onPressed: app.profile!.managerPhone.isEmpty
+                              ? null
+                              : () => callNumber(context, app.profile!.managerPhone),
                         ),
                         if (!ringing)
                           TextLink('Ask the assistant (photo, help, time left)', onTap: () {
@@ -382,7 +384,11 @@ class _Countdown extends StatelessWidget {
           const SizedBox(height: 10),
           Row(children: [
             Expanded(child: Text(t('Started {time}', {'time': formatClock(c.workStart)}), style: AppText.subhead)),
-            Text(t('Be down by {time}', {'time': formatClock(c.phoneDownBy)}), style: AppText.headline),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(t('Be down by {time}', {'time': formatClock(c.phoneDownBy)}),
+                  textAlign: TextAlign.right, style: AppText.headline),
+            ),
           ]),
         ],
       ),

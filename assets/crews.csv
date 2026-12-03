@@ -1,6 +1,0 @@
-# Crews for the manager's week planner. skills: "all" or task ids separated by ";".
-# The lead names here are defaults; names entered in the profile take precedence.
-crew,lead,skills
-Crew 1,Jonas Weber,all
-Crew 2,Alex,all
-Crew 3,Lena Fischer,tower_inspection;blade_delamination_repair;site_access

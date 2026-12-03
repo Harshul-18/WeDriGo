@@ -4,11 +4,15 @@ import '../theme.dart';
 import '../../core/i18n.dart';
 
 class TabItem {
+  /// Outline icon, shown when the tab is not selected.
   final IconData icon;
+
+  /// Filled icon, shown when the tab is selected.
+  final IconData selectedIcon;
   final String label;
   final int badge;
 
-  const TabItem(this.icon, this.label, {this.badge = 0});
+  const TabItem(this.icon, this.selectedIcon, this.label, {this.badge = 0});
 }
 
 /// The bottom tab bar, with a red number badge where needed.
@@ -22,7 +26,8 @@ class AppTabBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
         decoration: const BoxDecoration(
-          color: Color(0xF2F9F9F9),
+          // Light grey bar, like Signal's, so it reads apart from the white page.
+          color: AppColors.tabBar,
           border: Border(top: BorderSide(color: AppColors.separator, width: 0.5)),
         ),
         child: SafeArea(
@@ -54,14 +59,15 @@ class _Item extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = selected ? AppColors.accent : AppColors.grey;
+    // Selected: black and filled. Not selected: grey outline.
+    final color = selected ? AppColors.text : AppColors.secondary;
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
         Stack(
           clipBehavior: Clip.none,
           children: [
-            Icon(item.icon, color: color, size: 26),
+            Icon(selected ? item.selectedIcon : item.icon, color: color, size: 26),
             if (item.badge > 0)
               Positioned(
                 right: -10,
@@ -80,7 +86,16 @@ class _Item extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 2),
-        Text(t(item.label), style: AppText.caption.copyWith(color: color, fontSize: 11, fontWeight: FontWeight.w500)),
+        Text(
+          t(item.label),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: AppText.caption.copyWith(
+            color: color,
+            fontSize: 11,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+          ),
+        ),
       ],
     );
   }

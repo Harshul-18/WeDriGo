@@ -13,7 +13,6 @@ import '../../core/format.dart';
 import '../../core/i18n.dart';
 import '../../core/rules.dart';
 import '../../core/week_planner.dart';
-import '../../data/people.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/basics.dart';
@@ -22,13 +21,13 @@ import '../widgets/segmented_control.dart';
 import '../widgets/sheets.dart';
 import 'result_screen.dart';
 
-/// Crew colours: Crew 1 blue, Crew 2 purple, Crew 3 teal.
-Color crewColor(String crew) => switch (crew) {
-  'Crew 1' => const Color(0xFF0088FF),
-  'Crew 2' => const Color(0xFFAF52DE),
-  'Crew 3' => const Color(0xFF30B0C7),
-  _ => AppColors.grey,
-};
+/// One colour per technician, in the order of the planner's list.
+const _technicianColors = [Color(0xFF0088FF), Color(0xFFAF52DE), Color(0xFF30B0C7), Color(0xFFFF9500)];
+
+Color technicianColor(String name, List<String> all) {
+  final i = all.indexOf(name);
+  return _technicianColors[(i < 0 ? 0 : i) % _technicianColors.length];
+}
 
 /// "Blade repl." style short task names for calendar blocks.
 String shortTask(TaskRule t) => switch (t.id) {
@@ -209,9 +208,10 @@ class _WeekJobsScreenState extends State<WeekJobsScreen> {
                             formatDuration(j.length),
                             if (j.earliest != null) 'from ${formatDate(j.earliest!)}',
                             if (j.deadline != null) 'by ${formatDate(j.deadline!)}',
+                            ?j.note,
                           ].join(' · '),
                           trailing: IconButton(
-                            tooltip: 'Remove',
+                            tooltip: t('Remove'),
                             icon: const Icon(Icons.remove_circle_outline, color: AppColors.noGo),
                             onPressed: () => app.removeWeekJob(j),
                           ),
@@ -339,13 +339,13 @@ class _WeekScheduleScreenState extends State<WeekScheduleScreen> {
   _View _view = _View.calendar;
   bool _busy = false;
 
-  /// "6 of 7 jobs scheduled. Crew hours: Crew 1 12 h, ... 1 job couldn't fit."
+  /// "6 of 7 jobs scheduled. Hours: Max Schulz 12 h, ... 1 job couldn't fit."
   String _summary(WeekPlan plan, AppState app) {
     final total = plan.placed.length + plan.unplaced.length;
-    final hours = plan.crewHours;
-    final crewText = [for (final c in app.crews) '${c.name} ${formatDuration(hours[c.name] ?? Duration.zero)}'].join(', ');
+    final hours = plan.technicianHours;
+    final hoursText = [for (final c in app.technicians) '${c.name} ${formatDuration(hours[c.name] ?? Duration.zero)}'].join(', ');
     final missed = plan.unplaced.length;
-    return '${plan.placed.length} of $total jobs scheduled. Crew hours: $crewText.'
+    return '${plan.placed.length} of $total jobs scheduled. Hours: $hoursText.'
         '${missed == 0 ? '' : ' $missed job${missed == 1 ? '' : 's'} couldn\'t fit.'}';
   }
 
@@ -361,10 +361,10 @@ class _WeekScheduleScreenState extends State<WeekScheduleScreen> {
           actions: Column(
             children: [
               PillButton(
-                'Change crew (${p.crew})',
+                'Change technician (${p.technician})',
                 onPressed: () async {
-                  final free = app.freeCrewsFor(p);
-                  final crew = await showAppSheet<String>(
+                  final free = app.freeTechniciansFor(p);
+                  final picked = await showAppSheet<String>(
                     context,
                     (context) => Padding(
                       padding: const EdgeInsets.fromLTRB(AppSizes.page, 0, AppSizes.page, 16),
@@ -372,19 +372,19 @@ class _WeekScheduleScreenState extends State<WeekScheduleScreen> {
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          const SheetHeader('Change crew'),
+                          const SheetHeader('Change technician'),
                           if (free.isEmpty)
-                            const Padding(
-                              padding: EdgeInsets.all(16),
-                              child: Text('No other crew with this skill is free at this time.', style: AppText.subhead),
+                            Padding(
+                              padding: const EdgeInsets.all(16),
+                              child: Text(t('No other technician is free at this time.'), style: AppText.subhead),
                             )
                           else
                             InsetCard(
                               children: [
                                 for (final c in free)
                                   ListRow(
-                                    leading: StatusDot(crewColor(c)),
-                                    title: crewWithLead(c, app.profile),
+                                    leading: StatusDot(technicianColor(c, [for (final t in app.technicians) t.name])),
+                                    title: c,
                                     onTap: () => Navigator.of(context).pop(c),
                                   ),
                               ],
@@ -393,8 +393,8 @@ class _WeekScheduleScreenState extends State<WeekScheduleScreen> {
                       ),
                     ),
                   );
-                  if (crew != null) {
-                    app.changeCrew(p, crew);
+                  if (picked != null) {
+                    app.changeTechnician(p, picked);
                     if (context.mounted) Navigator.of(context).pop();
                   }
                 },
@@ -479,7 +479,7 @@ class _WeekScheduleScreenState extends State<WeekScheduleScreen> {
                         ? null
                         : () async {
                             final n = await app.assignAll();
-                            if (context.mounted) showToast(context, '$n jobs sent to the crews\' My jobs.');
+                            if (context.mounted) showToast(context, '$n jobs sent to the technicians\' My jobs.');
                           },
                   ),
                   PillButton(
@@ -488,7 +488,7 @@ class _WeekScheduleScreenState extends State<WeekScheduleScreen> {
                     busy: _busy,
                     onPressed: () async {
                       // Plans again from "Jobs this week" with the latest forecast and
-                      // crew days off. Undoes manual crew changes and removals.
+                      // technician days off. Undoes manual technician changes and removals.
                       setState(() => _busy = true);
                       final before = _summary(plan, app);
                       final now = await app.makeSchedule();
@@ -526,8 +526,8 @@ class _Calendar extends StatelessWidget {
     final sites = plan.access.keys.toList();
     final gridHeight = _hourHeight * _hours;
     final headerHeight = 26.0 + 17.0 * sites.length + 22;
-    // One lane per crew, so jobs at the same time sit side by side.
-    final lanes = [for (final c in app.crews) c.name];
+    // One lane per technician, so jobs at the same time sit side by side.
+    final lanes = [for (final c in app.technicians) c.name];
     final laneWidth = (_columnWidth - 6) / lanes.length;
 
     double top(DateTime t) => (siteMinutes(t) - workStartMinutes) / 60 * _hourHeight;
@@ -540,13 +540,13 @@ class _Calendar extends StatelessWidget {
           spacing: 12,
           runSpacing: 4,
           children: [
-            for (final c in app.crews)
+            for (final c in app.technicians)
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  StatusDot(crewColor(c.name)),
+                  StatusDot(technicianColor(c.name, [for (final t in app.technicians) t.name])),
                   const SizedBox(width: 4),
-                  Text(crewWithLead(c.name, app.profile), style: AppText.caption),
+                  Text(c.name, style: AppText.caption),
                 ],
               ),
           ],
@@ -625,15 +625,15 @@ class _Calendar extends StatelessWidget {
                                         Positioned(
                                           top: top(p.slot.start),
                                           height: top(p.slot.end) - top(p.slot.start) - 2,
-                                          left: 2 + laneWidth * lanes.indexOf(p.crew).clamp(0, lanes.length - 1),
+                                          left: 2 + laneWidth * lanes.indexOf(p.technician).clamp(0, lanes.length - 1),
                                           width: laneWidth - 2,
                                           child: GestureDetector(
                                             onTap: () => onTap(p),
                                             child: Container(
                                               padding: const EdgeInsets.fromLTRB(4, 3, 2, 3),
                                               decoration: BoxDecoration(
-                                                color: crewColor(p.crew).withValues(alpha: 0.18),
-                                                border: Border(left: BorderSide(color: crewColor(p.crew), width: 3)),
+                                                color: technicianColor(p.technician, [for (final t in app.technicians) t.name]).withValues(alpha: 0.18),
+                                                border: Border(left: BorderSide(color: technicianColor(p.technician, [for (final t in app.technicians) t.name]), width: 3)),
                                                 borderRadius: BorderRadius.circular(6),
                                               ),
                                               child: Text(
@@ -720,9 +720,9 @@ class _ListView extends StatelessWidget {
               for (final p in plan.placed)
                 if (p.day == day)
                   ListRow(
-                    leading: StatusDot(crewColor(p.crew)),
+                    leading: StatusDot(technicianColor(p.technician, [for (final t in app.technicians) t.name])),
                     title: '${p.job.task.label} · ${p.job.site.label}',
-                    detail: '${formatSlot(p.slot.start, p.slot.end)} · ${crewWithLead(p.crew, app.profile)}',
+                    detail: '${formatSlot(p.slot.start, p.slot.end)} · ${p.technician}',
                     chevron: true,
                     onTap: () => onTap(p),
                   ),

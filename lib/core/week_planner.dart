@@ -4,10 +4,10 @@
 // working hours (08:00–17:00 UTC), where all the organisers' limits hold
 // (no extra margins). Jobs are placed by priority, then longer jobs first,
 // then the earliest deadline, each on the earliest day and slot where the
-// weather fits and a crew with the skill is free.
+// weather fits and a technician with the skill is free.
 
 import 'config.dart';
-import 'crews.dart';
+import 'technicians.dart';
 import 'engine.dart';
 import 'format.dart';
 import 'rules.dart';
@@ -23,18 +23,21 @@ class WeekJob {
   final DateTime? earliest;
   final DateTime? deadline;
 
-  const WeekJob({required this.id, required this.task, required this.site, this.earliest, this.deadline});
+  /// Where the job came from, e.g. "From Sara Klein's damage report: Blade: crack".
+  final String? note;
+
+  const WeekJob({required this.id, required this.task, required this.site, this.earliest, this.deadline, this.note});
 
   Duration get length => task.window ?? const Duration(minutes: workEndMinutes - workStartMinutes);
 }
 
-/// A job with its crew and slot.
+/// A job with its technician and slot.
 class PlacedJob {
   final WeekJob job;
-  final String crew;
+  final String technician;
   final TimeSlot slot;
 
-  const PlacedJob(this.job, this.crew, this.slot);
+  const PlacedJob(this.job, this.technician, this.slot);
 
   DateTime get day => siteDay(slot.start);
 }
@@ -66,11 +69,11 @@ class WeekPlan {
 
   List<DateTime> get dayList => [for (var i = 0; i < days; i++) fromDay.add(Duration(days: i))];
 
-  /// Hours planned per crew this week.
-  Map<String, Duration> get crewHours {
+  /// Hours planned per technician this week.
+  Map<String, Duration> get technicianHours {
     final hours = <String, Duration>{};
     for (final p in placed) {
-      hours[p.crew] = (hours[p.crew] ?? Duration.zero) + p.slot.duration;
+      hours[p.technician] = (hours[p.technician] ?? Duration.zero) + p.slot.duration;
     }
     return hours;
   }
@@ -78,19 +81,21 @@ class WeekPlan {
 
 /// Plans [jobs] for [days] days from [fromDay]. [rowsBySite] holds each
 /// site's forecast; a site without rows gets "No forecast" for its jobs.
-/// [crewOff] lists the days a crew is not available (crew name → days).
+/// [technicianOff] lists the days a technician is not available (name → days).
+/// [busy] holds jobs already assigned by hand (name → slots); the plan keeps clear of them.
 WeekPlan planWeek({
   required List<WeekJob> jobs,
-  required List<Crew> crews,
+  required List<Technician> technicians,
   required Map<String, List<WeatherRow>> rowsBySite,
   required DateTime fromDay,
   int days = plannerDays,
   TaskRule? siteAccess,
-  Map<String, Set<DateTime>> crewOff = const {},
+  Map<String, Set<DateTime>> technicianOff = const {},
+  Map<String, List<TimeSlot>> busy = const {},
 }) {
   final dayList = [for (var i = 0; i < days; i++) fromDay.add(Duration(days: i))];
 
-  // Site access is a daily authorisation per site, not a crew job.
+  // Site access is a daily authorisation per site, not a technician job.
   final access = <String, Map<DateTime, Decision?>>{};
   for (final siteId in {for (final j in jobs) j.site.id}) {
     access[siteId] = {
@@ -118,19 +123,19 @@ WeekPlan planWeek({
       unplaced.add(UnplacedJob(job, 'No forecast for ${job.site.label} in these days.'));
       continue;
     }
-    final skilled = [for (final c in crews) if (c.canDo(job.task.id)) c];
+    final skilled = [for (final c in technicians) if (c.canDo(job.task.id)) c];
     if (skilled.isEmpty) {
-      unplaced.add(UnplacedJob(job, 'No crew has the skill for ${job.task.name.toLowerCase()}.'));
+      unplaced.add(UnplacedJob(job, 'No technician has the skill for ${job.task.name.toLowerCase()}.'));
       continue;
     }
     final ok = okCache.putIfAbsent('${job.site.id}/${job.task.id}', () => suitableStepTimes(rows, job.task));
 
-    TimeSlot? weatherOnly; // first slot the weather allows, crews ignored
+    TimeSlot? weatherOnly; // first slot the weather allows, technicians ignored
     PlacedJob? found;
     for (final day in dayList) {
       if (job.earliest != null && day.isBefore(job.earliest!)) continue;
       if (job.deadline != null && day.isAfter(job.deadline!)) break;
-      final working = [for (final c in skilled) if (!(crewOff[c.name]?.contains(day) ?? false)) c];
+      final working = [for (final c in skilled) if (!(technicianOff[c.name]?.contains(day) ?? false)) c];
       final end = siteTimeToUtc(day, workEndMinutes);
       for (var start = siteTimeToUtc(day, workStartMinutes);
           !start.add(job.length).isAfter(end);
@@ -138,9 +143,9 @@ WeekPlan planWeek({
         final slot = TimeSlot(start, start.add(job.length));
         if (!_weatherHolds(ok, slot)) continue;
         weatherOnly ??= slot;
-        final crew = _freestCrew(working, slot, job.site.id, placed);
-        if (crew != null) {
-          found = PlacedJob(job, crew, slot);
+        final technician = _freestTechnician(working, slot, job.site.id, placed, busy);
+        if (technician != null) {
+          found = PlacedJob(job, technician, slot);
           break;
         }
       }
@@ -153,7 +158,7 @@ WeekPlan planWeek({
       unplaced.add(UnplacedJob(
         job,
         'Weather fits ${formatDate(siteDay(weatherOnly.start))} ${formatSlot(weatherOnly.start, weatherOnly.end)}, '
-        'but no crew with this skill is free.',
+        'but no technician with this skill is free.',
       ));
     } else {
       // Say when the job's own dates (earliest, deadline) are the reason.
@@ -177,16 +182,22 @@ bool _weatherHolds(Set<int> ok, TimeSlot slot) {
   return true;
 }
 
-/// The free crew with the fewest hours planned so far, or null. A crew needs
+/// The free technician with the fewest hours planned so far, or null. A technician needs
 /// [travelBetweenSites] between two jobs at different sites.
-String? _freestCrew(List<Crew> skilled, TimeSlot slot, String siteId, List<PlacedJob> placed) {
+String? _freestTechnician(
+  List<Technician> skilled,
+  TimeSlot slot,
+  String siteId,
+  List<PlacedJob> placed,
+  Map<String, List<TimeSlot>> busy,
+) {
   String? best;
   Duration? bestHours;
   for (final c in skilled) {
-    var free = true;
+    var free = !(busy[c.name] ?? const []).any((b) => b.overlaps(slot));
     var hours = Duration.zero;
     for (final p in placed) {
-      if (p.crew != c.name) continue;
+      if (p.technician != c.name) continue;
       hours += p.slot.duration;
       final gap = p.job.site.id == siteId ? Duration.zero : travelBetweenSites;
       final busy = TimeSlot(p.slot.start.subtract(gap), p.slot.end.add(gap));

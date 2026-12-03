@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/i18n.dart';
+
 import '../../core/format.dart';
 import '../../data/control_room.dart';
 import '../../data/people.dart';
@@ -11,19 +13,18 @@ import 'demo_panel.dart';
 import '../widgets/basics.dart';
 import '../widgets/buttons.dart';
 import 'active_task_screen.dart' show callNumber;
-import '../../core/i18n.dart';
 
-/// The manager's view of the crews: who is on site, planned work, and
-/// escalations when a crew does not confirm an alert.
-class CrewsScreen extends StatelessWidget {
-  const CrewsScreen({super.key});
+/// The manager's view of their technicians: who is on site, planned work,
+/// and escalations when a technician does not confirm an alert.
+class TechniciansScreen extends StatelessWidget {
+  const TechniciansScreen({super.key});
 
-  static (Color, String) _status(CrewStatus s) => switch (s) {
-        CrewStatus.ok => (AppColors.go, 'OK'),
-        CrewStatus.climbingDown => (AppColors.delay, t('Climbing down')),
-        CrewStatus.noReply => (AppColors.noGo, t('No reply')),
-        CrewStatus.overdue => (AppColors.noGo, t('Overdue')),
-        CrewStatus.done => (AppColors.grey, t('Done')),
+  static (Color, String) _status(TechnicianStatus s) => switch (s) {
+        TechnicianStatus.ok => (AppColors.go, 'OK'),
+        TechnicianStatus.climbingDown => (AppColors.delay, 'Climbing down'),
+        TechnicianStatus.noReply => (AppColors.noGo, 'No reply'),
+        TechnicianStatus.overdue => (AppColors.noGo, 'Overdue'),
+        TechnicianStatus.done => (AppColors.grey, 'Done'),
       };
 
   @override
@@ -49,17 +50,17 @@ class CrewsScreen extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(AppSizes.page, 16, AppSizes.page, 24),
           children: [
-            LargeTitle('Crews', subtitle: '${app.siteById(app.manager.siteId).label} · ${t('Today')}', onLongPress: () => showDemoPanel(context)),
+            LargeTitle('Technicians', subtitle: '${app.siteById(app.form.siteId).label} · Today', onLongPress: () => showDemoPanel(context)),
             const SizedBox(height: 12),
             if (attention.isNotEmpty)
               _EscalationCard(checkIn: attention.first, now: now)
             else
               StatusCard(
                 dot: AppColors.go,
-                title: 'All crews OK',
+                title: 'All technicians OK',
                 detail: lastCheck == null
                     ? 'Nobody is on site.'
-                    : t('Forecast checked at {time}. Nothing affects anyone on site.', {'time': formatClock(lastCheck)}),
+                    : 'Forecast checked at ${formatClock(lastCheck)}. Nothing affects anyone on site.',
               ),
             if (onSite.isNotEmpty) ...[
               const SectionHeader('On site now'),
@@ -69,11 +70,11 @@ class CrewsScreen extends StatelessWidget {
                     final (color, label) = _status(c.statusAt(now));
                     return ListRow(
                       leading: StatusDot(color),
-                      title: crewWithLead(c.crew, app.profile),
+                      title: c.technician,
                       titleStyle: AppText.headline,
-                      detail: t('{task} · down by {time}', {'task': t(c.taskLabel), 'time': formatClock(c.mustBeDownBy)}) +
-                          (c.simulated ? t(' · simulated') : ''),
-                      trailing: Text(label, style: AppText.headline.copyWith(color: color)),
+                      detail: '${t(c.taskLabel)} · ${t('down by {time}', {'time': formatClock(c.mustBeDownBy)})}'
+                          '${c.simulated ? ' · ${t('simulated')}' : ''}',
+                      trailing: Text(t(label), style: AppText.headline.copyWith(color: color)),
                     );
                   }(),
               ]),
@@ -84,10 +85,10 @@ class CrewsScreen extends StatelessWidget {
                 for (final j in planned)
                   ListRow(
                     leading: const StatusDot(AppColors.accent),
-                    title: crewWithLead(j.crew, app.profile),
+                    title: j.assignee,
                     titleStyle: AppText.headline,
-                    detail: '${t(j.taskLabel)} · ${formatDay(j.start)} ${formatSlot(j.start, j.end)}'
-                        '${j.simulated ? t(' · simulated') : ''}',
+                    detail: '${j.taskLabel} · ${formatDay(j.start)} ${formatSlot(j.start, j.end)}'
+                        '${j.simulated ? ' · simulated' : ''}',
                     trailing: Text(t('Planned'), style: AppText.headline.copyWith(color: AppColors.accent)),
                   ),
               ]),
@@ -98,10 +99,9 @@ class CrewsScreen extends StatelessWidget {
                 for (final c in checkedOut)
                   ListRow(
                     leading: const StatusDot(AppColors.grey),
-                    title: crewWithLead(c.crew, app.profile),
+                    title: c.technician,
                     titleStyle: AppText.headline,
-                    detail: t('{task} · out at {time}', {'task': t(c.taskLabel), 'time': formatClock(c.checkedOutAt!)}) +
-                        (c.simulated ? t(' · simulated') : ''),
+                    detail: '${c.taskLabel} · out at ${formatClock(c.checkedOutAt!)}${c.simulated ? ' · simulated' : ''}',
                     trailing: Text(t('Done'), style: AppText.headline.copyWith(color: AppColors.grey)),
                   ),
               ]),
@@ -135,24 +135,20 @@ class _EscalationCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = context.read<AppState>();
     final c = checkIn;
-    final overdue = c.statusAt(now) == CrewStatus.overdue;
-    final sent = c.smsSentAt != null
-        ? t('Alert sent by SMS at {time}. No OK after {n} minutes.', {'time': formatClock(c.smsSentAt!), 'n': replyTimeout.inMinutes})
-        : t('Alert sent at {time}. No OK after {n} minutes.', {'time': formatClock(c.alertSince!), 'n': replyTimeout.inMinutes});
-    final noData = c.offlineSince == null
-        ? ''
-        : t(' Their phone has had no data since {time}.', {'time': formatClock(c.offlineSince!)});
+    final overdue = c.statusAt(now) == TechnicianStatus.overdue;
+    final sentBy = c.smsSentAt != null ? 'sent by SMS at ${formatClock(c.smsSentAt!)}' : 'sent at ${formatClock(c.alertSince!)}';
     final detail = overdue
-        ? t('Not checked out {n} min after "be down by" {time}.', {'n': overdueGrace.inMinutes, 'time': formatClock(c.mustBeDownBy)})
-        : sent + noData;
-    final lead = crewLead(c.crew, app.profile);
+        ? 'Not checked out ${overdueGrace.inMinutes} min after "be down by" ${formatClock(c.mustBeDownBy)}.'
+        : 'Alert $sentBy. No OK after ${replyTimeout.inMinutes} minutes.'
+            '${c.offlineSince != null ? ' Their phone has had no data since ${formatClock(c.offlineSince!)}.' : ''}';
+    final phone = demoPhoneOf(c.technician) ?? (c.technician == app.phoneTechnician ? app.technicianProfile.phone : '');
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 12),
       decoration: BoxDecoration(color: AppColors.noGo, borderRadius: BorderRadius.circular(AppSizes.cardRadius)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(t(overdue ? '{crew} is overdue' : 'No reply from {crew}', {'crew': '${c.crew} (${lead.name})'}),
+          Text(overdue ? '${c.technician} is overdue' : 'No reply from ${c.technician}',
               style: AppText.title3.copyWith(color: Colors.white)),
           const SizedBox(height: 6),
           Text(detail, style: AppText.callout.copyWith(color: Colors.white)),
@@ -176,10 +172,10 @@ class _EscalationCard extends StatelessWidget {
             ),
           ),
           PillButton(
-            t('Call {name}', {'name': lead.name}),
+            'Call ${c.technician}',
             style: PillStyle.plain,
             color: Colors.white,
-            onPressed: () => callNumber(context, lead.phone),
+            onPressed: phone.isEmpty ? null : () => callNumber(context, phone),
           ),
         ],
       ),

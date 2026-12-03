@@ -57,8 +57,8 @@ class LockScreenSms extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Row(children: [
-                              const Expanded(child: Text('WeDriGo Alerts', style: AppText.headline)),
-                              Text('now', style: AppText.footnote),
+                              Expanded(child: Text(t('WeDriGo Alerts'), style: AppText.headline)),
+                              Text(t('now'), style: AppText.footnote),
                             ]),
                             const SizedBox(height: 2),
                             Text(checkIn.smsText ?? '', style: AppText.callout),
@@ -136,7 +136,7 @@ class _SmsThreadScreenState extends State<SmsThreadScreen> {
                     child: Text('W', style: TextStyle(fontFamily: 'Inter', fontSize: 22, color: Colors.white)),
                   ),
                   const SizedBox(height: 4),
-                  Text('WeDriGo Alerts', style: AppText.footnote.copyWith(color: AppColors.text)),
+                  Text(t('WeDriGo Alerts'), style: AppText.footnote.copyWith(color: AppColors.text)),
                 ]),
                 const Spacer(),
                 const SizedBox(width: 60),

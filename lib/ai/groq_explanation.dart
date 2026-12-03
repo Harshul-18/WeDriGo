@@ -69,7 +69,8 @@ Future<(String, int, int)> groqJson(String prompt, {List<int>? image, int maxTok
           ],
         }),
       )
-      .timeout(const Duration(seconds: 30));
+      // Short, so a weak connection switches to the offline model quickly.
+      .timeout(const Duration(seconds: 15));
   var response = await post();
   // Free Groq keys allow about 8,000 tokens a minute: wait as Groq says
   // (at least 2 s), then try again, up to 3 more times.
@@ -87,7 +88,7 @@ Future<(String, int, int)> groqJson(String prompt, {List<int>? image, int maxTok
   return (text, (usage['prompt_tokens'] as num?)?.toInt() ?? 0, (usage['completion_tokens'] as num?)?.toInt() ?? 0);
 }
 
-/// Speech to text on Groq (Whisper), for testing before Gemma is downloaded.
+/// Speech to text on Groq (Whisper), used when the phone is online.
 /// [wav] is a WAV file. Returns the text, or '' when nothing was said.
 Future<String> groqTranscribe(List<int> wav, {String language = 'en'}) async {
   if (groqApiKey.isEmpty) throw StateError('Pass --dart-define=GROQ_API_KEY=...');
@@ -99,7 +100,7 @@ Future<String> groqTranscribe(List<int> wav, {String language = 'en'}) async {
     // Spelling hints, so "Leiferde" is not heard as "Leiford".
     ..fields['prompt'] = 'Wind turbine sites: Suderdeich, Schonwohld, Natenstedt, Leiferde. Crane lift, blade repair, tower inspection.'
     ..files.add(http.MultipartFile.fromBytes('file', wav, filename: 'speech.wav'));
-  final response = await http.Response.fromStream(await request.send().timeout(const Duration(seconds: 30)));
+  final response = await http.Response.fromStream(await request.send().timeout(const Duration(seconds: 15)));
   if (response.statusCode != 200) {
     throw http.ClientException('Groq ${response.statusCode}: ${response.body}');
   }
@@ -116,7 +117,7 @@ Future<String> groqChat({
   http.Client? client,
   String? apiKey,
   String? proxyUrl,
-  Duration timeout = const Duration(seconds: 6),
+  Duration timeout = const Duration(seconds: 10),
   int maxTokens = 220,
 }) async {
   final proxy = proxyUrl ?? aiProxyUrl;
@@ -141,7 +142,9 @@ Future<String> groqChat({
           body: jsonEncode({
             'model': groqModel,
             'temperature': 0.2,
-            'max_tokens': maxTokens,
+            // The model thinks before it answers, and that counts too.
+            'max_tokens': maxTokens + 500,
+            'reasoning_effort': 'low',
             'messages': [
               {'role': 'system', 'content': system},
               {'role': 'user', 'content': user},

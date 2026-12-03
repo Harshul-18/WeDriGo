@@ -13,7 +13,6 @@ fi
 audio="$(mktemp -d)/speech.wav"
 say -o "$audio" --file-format=WAVE --data-format=LEI16@16000 "Can I do a tower inspection at Leiferde tomorrow?"
 flutter test test/groq_agent_test.dart --reporter expanded \
-  --dart-define=AI_THINK=groq \
   --dart-define=GROQ_API_KEY="$key" \
   --dart-define=AUDIO="$audio" \
   ${1:+--dart-define=PHOTO=$1}

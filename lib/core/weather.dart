@@ -34,6 +34,11 @@ String weatherEndpoint = defaultWeatherEndpoint;
 /// every check uses a saved or bundled forecast.
 bool phoneDataOff = false;
 
+/// The organisers' weather API is on (hackathon day, 3 Dec 2026). Turn it
+/// off with `--dart-define=WEDRIGO_USE_API=false` to use only saved and
+/// bundled copies.
+const bool useWeatherApi = bool.fromEnvironment('WEDRIGO_USE_API', defaultValue: true);
+
 /// Thrown instead of a network call while [phoneDataOff] is on.
 class NoDataSignal implements Exception {
   const NoDataSignal();
@@ -90,6 +95,9 @@ class ForecastSnapshot {
   /// True for the forecast copy shipped with the app for offline demos.
   final bool bundled;
 
+  /// True for made-up weather (the fake test site). Never a real forecast.
+  final bool synthetic;
+
   const ForecastSnapshot({
     required this.siteId,
     required this.from,
@@ -98,6 +106,7 @@ class ForecastSnapshot {
     required this.rows,
     this.fromCache = false,
     this.bundled = false,
+    this.synthetic = false,
   });
 
   /// "Live", "Offline copy" or the bundled organisers' copy.
@@ -123,6 +132,7 @@ class ForecastSnapshot {
         ],
         fromCache: fromCache,
         bundled: bundled,
+        synthetic: synthetic,
       );
 
   Map<String, dynamic> toJson() => {
@@ -130,6 +140,7 @@ class ForecastSnapshot {
         'from': from.toIso8601String(),
         'to': to.toIso8601String(),
         'fetchedAt': fetchedAt.toIso8601String(),
+        if (synthetic) 'synthetic': true,
         'rows': [
           for (final r in rows) {'t': r.time.millisecondsSinceEpoch, 'v': r.values},
         ],
@@ -154,6 +165,7 @@ class ForecastSnapshot {
             ),
         ],
         fromCache: true,
+        synthetic: json['synthetic'] == true,
       );
 }
 
@@ -359,6 +371,7 @@ ForecastSnapshot _bundledPeriod(Map<String, dynamic> p, DateTime fetchedAt, Set<
     rows: all,
     fromCache: true,
     bundled: true,
+    synthetic: p['synthetic'] == true,
   );
 }
 
@@ -396,6 +409,14 @@ class ForecastCache {
     ]);
   }
 
+  /// The synthetic data for [siteId], when it is the fake test site.
+  ForecastSnapshot? syntheticFor(String siteId) {
+    for (final b in bundled) {
+      if (b.synthetic && b.siteId == siteId) return b;
+    }
+    return null;
+  }
+
   Future<ForecastSnapshot?> findCovering(
     String siteId,
     DateTime from,
@@ -421,6 +442,21 @@ Future<ForecastSnapshot> loadForecast({
   required Set<String> variables,
   required ForecastCache cache,
 }) async {
+  // The fake test site never calls the API: its only weather is synthetic.
+  final fake = cache.syntheticFor(site.id);
+  if (fake != null) {
+    final slice = fake.slice(from, to);
+    if (slice.rows.isEmpty) {
+      throw NoForecastData('The fake test site only has synthetic data from '
+          '${site.rangeLabel ?? 'February 2026'}.');
+    }
+    return slice;
+  }
+  if (!useWeatherApi) {
+    final cached = await cache.findCovering(site.id, from, to, variables);
+    if (cached == null) throw const NoForecastData('The weather API is switched off and no saved copy covers this.');
+    return cached;
+  }
   try {
     final snapshot = await fetchForecast(
       site: site,

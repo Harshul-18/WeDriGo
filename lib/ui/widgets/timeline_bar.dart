@@ -102,7 +102,30 @@ class TimelineBar extends StatelessWidget {
             Text('+${to.difference(from).inHours} h', style: AppText.caption),
           ],
         ),
+        const SizedBox(height: 8),
+        // What the colours and the outline mean.
+        Wrap(spacing: 12, runSpacing: 4, children: [
+          _key(AppColors.go, 'Limits hold'),
+          _key(AppColors.delay, 'Close to a limit'),
+          _key(AppColors.noGo, 'Limit broken'),
+          if (s != null) _key(null, 'Work slot'),
+        ]),
       ],
     );
   }
+
+  /// One legend item: a swatch (outlined box when [colour] is null) and a word.
+  static Widget _key(Color? colour, String text) => Row(mainAxisSize: MainAxisSize.min, children: [
+        Container(
+          width: 14,
+          height: 10,
+          decoration: BoxDecoration(
+            color: colour,
+            border: colour == null ? Border.all(color: AppColors.text, width: 2) : null,
+            borderRadius: BorderRadius.circular(3),
+          ),
+        ),
+        const SizedBox(width: 4),
+        Text(text, style: AppText.caption),
+      ]);
 }

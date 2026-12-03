@@ -48,7 +48,7 @@ class _MyJobsScreenState extends State<MyJobsScreen> {
     final upcoming = [for (final j in jobs) if (j.status == AssignedStatus.planned) j];
     final done = [for (final j in jobs.reversed) if (j.status == AssignedStatus.done) j];
     final ownDone = app.myFinishedChecks;
-    final site = app.siteById(app.tech.siteId).label;
+    final site = app.siteById(app.form.siteId).label;
 
     return Scaffold(
       body: SafeArea(
@@ -56,10 +56,10 @@ class _MyJobsScreenState extends State<MyJobsScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(AppSizes.page, 16, AppSizes.page, 24),
           children: [
-            LargeTitle('My jobs', subtitle: '${app.profile?.crew ?? ''}, $site', onLongPress: () => showDemoPanel(context)),
+            LargeTitle('My jobs', subtitle: '${app.profile?.name ?? ''}, $site', onLongPress: () => showDemoPanel(context)),
             if (jobs.isEmpty && ownDone.isEmpty) ...[
               const SizedBox(height: 24),
-              Text(t('No jobs yet. Jobs your site manager assigns to your crew appear here.'),
+              Text(t('No jobs yet. Jobs your site manager assigns to you appear here.'),
                   style: AppText.subhead),
             ],
             if (newJobs.isNotEmpty) ...[

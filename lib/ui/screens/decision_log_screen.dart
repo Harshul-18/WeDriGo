@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/i18n.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
@@ -31,9 +32,9 @@ class DecisionLogScreen extends StatelessWidget {
             const BackLink('Settings'),
             const LargeTitle('Decision log'),
             if (entries.isEmpty)
-              const Padding(
-                padding: EdgeInsets.only(top: 16),
-                child: Text('No checks yet.', style: AppText.subhead),
+              Padding(
+                padding: const EdgeInsets.only(top: 16),
+                child: Text(t('No checks yet.'), style: AppText.subhead),
               )
             else ...[
               PillButton(

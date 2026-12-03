@@ -105,7 +105,7 @@ class RuleFormFiller implements FormFiller {
     }
 
     DateTime? day;
-    if (t.contains('tomorrow')) {
+    if (RegExp(r'\b(tomorrow|tmrw|tmr|tomoz)\b').hasMatch(t)) {
       day = today.add(const Duration(days: 1));
     } else if (t.contains('today')) {
       day = today;
@@ -126,7 +126,7 @@ class RuleFormFiller implements FormFiller {
   static int? _time(String t) {
     int? hour, minute;
     final clock = RegExp(r'\b(\d{1,2})[:.](\d{2})\b').firstMatch(t);
-    final afterWord = RegExp(r'\b(?:from|at|starting)\s+(\d{1,2})\s*(am|pm)?\b').firstMatch(t);
+    final afterWord = RegExp(r'\b(?:from|at|starting|around|about|by)\s+(\d{1,2})\s*(am|pm)?\b').firstMatch(t);
     final amPm = RegExp(r'\b(\d{1,2})\s*(am|pm)\b').firstMatch(t);
     String? suffix;
     if (clock != null) {

@@ -19,6 +19,7 @@ import 'package:flutter_gemma_litertlm/flutter_gemma_litertlm.dart';
 import 'package:flutter_gemma_speech/flutter_gemma_speech.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/config.dart' show apiTokensPerPhoto;
 import 'groq_explanation.dart' show groqConfigured, groqJson, groqTranscribe;
 import 'prompts.dart';
 
@@ -80,23 +81,42 @@ class OnDeviceAi extends ChangeNotifier {
   final List<AiCall> calls = [];
 
   int get outputs => calls.length;
+
+  /// Tokens in and out of every AI call since the last reset, kept when the
+  /// app closes. Shown on the Settings screen. A photo counts as
+  /// [apiTokensPerPhoto] tokens in.
+  int tokensIn = 0, tokensOut = 0;
+  static const _tokensKey = 'ai_tokens';
+
+  Future<void> resetTokens() async {
+    tokensIn = 0;
+    tokensOut = 0;
+    await (await SharedPreferences.getInstance()).remove(_tokensKey);
+    notifyListeners();
+  }
   int get rejected => calls.where((c) => !c.accepted).length;
 
   bool get loaded => _model != null;
 
-  /// For testing: `--dart-define=AI_THINK=groq` (with GROQ_API_KEY) runs the
-  /// thinking step (json) and speech to text on Groq, until Gemma is
-  /// downloaded. Once Gemma is ready, everything runs on the phone again.
+  /// Online and offline switch automatically:
+  /// - with internet, the thinking step (json) and speech to text run on Groq
+  ///   (needs `--dart-define=GROQ_API_KEY=...`);
+  /// - without internet, or with no key, they run on the phone (Gemma).
   /// Speaking (text to speech) is always on the phone.
-  static const bool thinkOnGroq = String.fromEnvironment('AI_THINK') == 'groq';
+  ///
+  /// "Online" is learned from the last Groq call: when it fails, the phone's
+  /// model is used for one minute, then Groq is tried again.
+  DateTime? _groqFailedAt;
 
-  bool get _groq => thinkOnGroq && groqConfigured;
+  bool get online =>
+      _groqFailedAt == null || DateTime.now().difference(_groqFailedAt!) > const Duration(minutes: 1);
 
-  /// True when answers come from Groq (test build), not the phone's model.
-  bool get onGroq => enabled && _groq && status != AiStatus.ready;
+  /// True when the next answer comes from Groq: a key is set and we are
+  /// online (or the phone's model is not downloaded, so Groq is the only way).
+  bool get onGroq => enabled && groqConfigured && (online || status != AiStatus.ready);
 
   /// True when the assistant can be used right now.
-  bool get available => enabled && (status == AiStatus.ready || _groq);
+  bool get available => enabled && (status == AiStatus.ready || groqConfigured);
 
   /// The engine ships for Android here (arm64). Other platforms: no AI.
   static bool get platformSupported => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
@@ -104,6 +124,11 @@ class OnDeviceAi extends ChangeNotifier {
   Future<void> init() async {
     final prefs = await SharedPreferences.getInstance();
     enabled = prefs.getBool(_enabledKey) ?? true;
+    final saved = prefs.getStringList(_tokensKey);
+    if (saved != null && saved.length == 2) {
+      tokensIn = int.tryParse(saved[0]) ?? 0;
+      tokensOut = int.tryParse(saved[1]) ?? 0;
+    }
     if (!platformSupported) {
       _setStatus(AiStatus.unsupported, 'Not supported on this phone. Everything else works without it.');
       return;
@@ -225,11 +250,15 @@ class OnDeviceAi extends ChangeNotifier {
           // Images on (the assistant's photos); 2048 tokens leave room for one photo and the chat.
           _model = await FlutterGemma.getActiveModel(
             maxTokens: _sttInstalled ? 2048 : 4096,
+            // CPU: about as fast as the GPU here (A56: ~14 s vs ~13 s per
+            // answer) but loads in 0.5 s instead of 6 s.
+            preferredBackend: PreferredBackend.cpu,
             supportAudio: !_sttInstalled,
             supportImage: true,
             maxNumImages: 1,
           );
-          if (_sttInstalled) _stt = await FlutterGemma.getActiveStt(language: aiLanguage);
+          // The speech model loads only when the mic is used (_speechModel):
+          // on the A56 loading it here stalled every typed chat message.
           notifyListeners();
           return true;
         } on Object {
@@ -257,6 +286,9 @@ class OnDeviceAi extends ChangeNotifier {
       {int inTokens = 0, int outTokens = 0, int images = 0, double audioSeconds = 0}) {
     calls.add(AiCall(kind, watch.elapsedMilliseconds, accepted,
         inTokens: inTokens, outTokens: outTokens, images: images, audioSeconds: audioSeconds));
+    tokensIn += inTokens + images * apiTokensPerPhoto;
+    tokensOut += outTokens;
+    SharedPreferences.getInstance().then((p) => p.setStringList(_tokensKey, ['$tokensIn', '$tokensOut']));
     notifyListeners();
   }
 
@@ -265,7 +297,11 @@ class OnDeviceAi extends ChangeNotifier {
   /// [image] is an optional photo (JPEG or PNG) sent with the prompt.
   Future<T?> json<T>(String kind, String prompt, T? Function(Map<String, dynamic> json) check,
       {Uint8List? image, int maxOutputTokens = 300}) async {
-    if (onGroq) return _jsonOnGroq(kind, prompt, check, image, maxOutputTokens);
+    if (onGroq) {
+      final result = await _jsonOnGroq(kind, prompt, check, image, maxOutputTokens);
+      // Groq answered, or there is no offline model to fall back to.
+      if (online || status != AiStatus.ready) return result;
+    }
     if (!await ensureLoaded()) return null;
     return _locked(() async {
       final model = _model;
@@ -284,7 +320,9 @@ class OnDeviceAi extends ChangeNotifier {
           await session.addQueryChunk(image == null
               ? Message(text: prompt, isUser: true)
               : Message.withImage(text: prompt, imageBytes: image, isUser: true));
-          final reply = await session.getResponse();
+          // A stuck model call must not spin forever: give up after 90 s.
+          final reply = await session.getResponse().timeout(const Duration(seconds: 90));
+          debugPrint('Gemma $kind (${watch.elapsedMilliseconds} ms): $reply');
           try {
             inTokens = await session.sizeInTokens(prompt);
             outTokens = await session.sizeInTokens(reply);
@@ -296,7 +334,8 @@ class OnDeviceAi extends ChangeNotifier {
         } finally {
           await session.close();
         }
-      } on Object {
+      } on Object catch (e) {
+        debugPrint('Gemma $kind failed: $e');
         result = null;
       }
       _log(kind, watch, result != null, inTokens: inTokens, outTokens: outTokens, images: image == null ? 0 : 1);
@@ -304,7 +343,7 @@ class OnDeviceAi extends ChangeNotifier {
     });
   }
 
-  /// The same as [json], but the model runs on Groq (testing only).
+  /// The same as [json], but the model runs on Groq (when online).
   Future<T?> _jsonOnGroq<T>(String kind, String prompt, T? Function(Map<String, dynamic> json) check,
       Uint8List? image, int maxOutputTokens) async {
     final watch = Stopwatch()..start();
@@ -312,12 +351,14 @@ class OnDeviceAi extends ChangeNotifier {
     var inTokens = 0, outTokens = 0;
     try {
       final (reply, inT, outT) = await groqJson(prompt, image: image, maxTokens: maxOutputTokens);
+      _groqFailedAt = null;
       inTokens = inT;
       outTokens = outT;
       final map = _firstJsonObject(reply);
       result = map == null ? null : check(map);
     } on Object catch (e) {
-      debugPrint('Groq: $e');
+      debugPrint('Groq failed, using the offline model: $e');
+      _groqFailedAt = DateTime.now();
     }
     // Groq counts the photo inside inTokens, so images stays 0 here.
     _log(kind, watch, result != null, inTokens: inTokens, outTokens: outTokens);
@@ -327,13 +368,16 @@ class OnDeviceAi extends ChangeNotifier {
   /// Raw 16 kHz mono 16-bit PCM to text. Null when nothing could be heard.
   Future<String?> transcribe(Uint8List pcm) async {
     if (pcm.length < 3200) return null; // under 0.1 s
-    if (onGroq) return _transcribeOnGroq(pcm);
+    if (onGroq) {
+      final text = await _transcribeOnGroq(pcm);
+      if (online || status != AiStatus.ready) return text;
+    }
     if (!await ensureLoaded()) return null;
     return _locked(() async {
       final watch = Stopwatch()..start();
       String? text;
       try {
-        final stt = _stt;
+        final stt = await _speechModel();
         if (stt != null) {
           // Moonshine hears 5 s at a time: split longer recordings.
           const chunk = 16000 * 2 * 5;
@@ -361,14 +405,28 @@ class OnDeviceAi extends ChangeNotifier {
     });
   }
 
-  /// The same as [transcribe], but Whisper on Groq (testing only).
+  /// Moonshine, loaded on first use. Null when it is not installed or does
+  /// not load within 20 s; Gemma's own audio input is not used then.
+  Future<SpeechRecognizer?> _speechModel() async {
+    if (!_sttInstalled) return null;
+    try {
+      return _stt ??= await FlutterGemma.getActiveStt(language: aiLanguage).timeout(const Duration(seconds: 20));
+    } on Object catch (e) {
+      debugPrint('Speech model failed: $e');
+      return null;
+    }
+  }
+
+  /// The same as [transcribe], but Whisper on Groq (when online).
   Future<String?> _transcribeOnGroq(Uint8List pcm) async {
     final watch = Stopwatch()..start();
     String? text;
     try {
       text = await groqTranscribe(wavFromPcm(pcm), language: aiLanguage);
+      _groqFailedAt = null;
     } on Object catch (e) {
-      debugPrint('Groq: $e');
+      debugPrint('Groq failed, using the offline model: $e');
+      _groqFailedAt = DateTime.now();
     }
     if (text != null && text.isEmpty) text = null;
     _log('transcribe', watch, text != null, audioSeconds: pcm.length / 32000);
