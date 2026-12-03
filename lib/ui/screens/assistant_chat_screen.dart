@@ -14,6 +14,7 @@ import '../../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/basics.dart';
 import '../widgets/buttons.dart';
+import 'ai_inspector_screen.dart';
 import 'result_screen.dart';
 import 'voice_mode_screen.dart';
 import 'week_planner_screens.dart';
@@ -141,8 +142,10 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
     final agent = app.assistant;
-    final status = app.ai.onGroq
-        ? 'AI on Groq (test build) until the offline model is downloaded'
+    final status = agent.usesTools
+        ? 'AI · ${agent.backend.label} · tool calling (test build)'
+        : app.ai.enabled && !agent.backend.ready
+        ? 'Keyword mode · ${agent.backend.provider.configured ? 'pick a model' : 'no ${agent.backend.provider.keyName} in .env'} (AI inspector)'
         : app.ai.available
         ? (app.ai.loaded ? 'Offline AI ready · loaded' : 'Offline AI ready')
         : 'Keyword mode · download the assistant in Settings for photos and voice';
@@ -158,6 +161,28 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
                 children: [
                   if (widget.pushed) const BackLink('Task'),
                   LargeTitle('Assistant', subtitle: status),
+                  Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                    // Shrinks with "…" on narrow phones instead of overflowing.
+                    Flexible(
+                      child: TextButton.icon(
+                        icon: const Icon(Icons.manage_search, size: 18),
+                        label: Text(
+                          agent.log.lastDone == null
+                              ? 'AI inspector'
+                              : 'AI inspector · ${agent.log.exchanges.length} calls · ${agent.log.lastDone!.promptTokens} tokens',
+                          overflow: TextOverflow.ellipsis,
+                          maxLines: 1,
+                        ),
+                        onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AiInspectorScreen())),
+                      ),
+                    ),
+                    if (agent.messages.isNotEmpty)
+                      TextButton.icon(
+                        icon: const Icon(Icons.refresh, size: 18),
+                        label: const Text('New chat'),
+                        onPressed: agent.busy ? null : agent.clear,
+                      ),
+                  ]),
                   if (agent.messages.isEmpty) ...[
                     const SectionHeader('Try'),
                     Wrap(spacing: 8, runSpacing: 8, children: [
@@ -283,7 +308,6 @@ class _Bubble extends StatelessWidget {
       );
     }
     final action = m.action;
-    final result = m.result;
     return Align(
       alignment: Alignment.centerLeft,
       child: Container(
@@ -294,20 +318,16 @@ class _Bubble extends StatelessWidget {
           if (m.text == '…')
             const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))
           else if (m.text.isNotEmpty)
-            Text(m.text, style: AppText.body),
+            m.aiText ? _AnswerText(m.text) : Text(m.text, style: AppText.body),
           if (m.aiText && m.text != '…')
             const Padding(
               padding: EdgeInsets.only(top: 4),
-              child: Text('AI suggestion · a person checks before acting', style: AppText.caption),
+              child: Text('AI suggestion - check before acting', style: AppText.caption),
             ),
-          if (result != null) ...[
-            const SizedBox(height: 8),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(color: AppColors.background, borderRadius: BorderRadius.circular(12)),
-              child: Text(result.text, style: AppText.callout),
-            ),
+          // Without AI text (keyword mode) the engine output is the answer and
+          // stays open; with an AI answer it is folded away under the toggle.
+          for (final result in m.results) ...[
+            if (!m.aiText && m.text != '…') ...[const SizedBox(height: 8), _EngineCard(result.text)],
             if (result.check != null || result.open != null)
               Align(
                 alignment: Alignment.centerLeft,
@@ -343,7 +363,9 @@ class _Bubble extends StatelessWidget {
               ]),
             ),
           ],
-          if (m.trace.isNotEmpty)
+          if (m.aiText && m.text != '…' && (m.results.isNotEmpty || m.trace.isNotEmpty))
+            _Details(key: ObjectKey(m), results: m.results, trace: m.trace)
+          else if (m.trace.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Text('🔧 ${m.trace.join(' · ')}', style: AppText.caption),
@@ -351,5 +373,104 @@ class _Bubble extends StatelessWidget {
         ]),
       ),
     );
+  }
+}
+
+/// An AI answer: "- " lines become a list with a dot per point, and a short
+/// lead phrase before ": " ("12:00 won't work: ...") is bold. Other lines
+/// stay plain text.
+class _AnswerText extends StatelessWidget {
+  final String text;
+
+  const _AnswerText(this.text);
+
+  static final _bullet = RegExp(r'^\s*(?:[-•*]|\d+[.)])\s+');
+
+  /// "Lead: rest" with the lead in bold, when the lead is short.
+  static TextSpan _span(String line) {
+    final i = line.indexOf(': ');
+    if (i > 0 && i <= 40) {
+      return TextSpan(children: [
+        TextSpan(text: line.substring(0, i + 1), style: AppText.body.copyWith(fontWeight: FontWeight.w600)),
+        TextSpan(text: line.substring(i + 1), style: AppText.body),
+      ]);
+    }
+    return TextSpan(text: line, style: AppText.body);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final lines = [for (final l in text.split('\n')) if (l.trim().isNotEmpty) l.trimRight()];
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      for (final (i, line) in lines.indexed)
+        Padding(
+          padding: EdgeInsets.only(top: i == 0 ? 0 : 8),
+          child: _bullet.hasMatch(line)
+              ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Container(
+                    width: 7,
+                    height: 7,
+                    margin: const EdgeInsets.only(top: 9, right: 10, left: 2),
+                    decoration: const BoxDecoration(color: AppColors.accent, shape: BoxShape.circle),
+                  ),
+                  Expanded(child: Text.rich(_span(line.replaceFirst(_bullet, '')))),
+                ])
+              : Text.rich(_span(line)),
+        ),
+    ]);
+  }
+}
+
+/// The engine's own text for one tool answer.
+class _EngineCard extends StatelessWidget {
+  final String text;
+
+  const _EngineCard(this.text);
+
+  @override
+  Widget build(BuildContext context) => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(color: AppColors.background, borderRadius: BorderRadius.circular(12)),
+        child: Text(text, style: AppText.callout),
+      );
+}
+
+/// Folded by default under an AI answer: the engine output and the tools the
+/// AI called. Tap the row to open or close it.
+class _Details extends StatefulWidget {
+  final List<ToolResult> results;
+  final List<String> trace;
+
+  const _Details({super.key, required this.results, required this.trace});
+
+  @override
+  State<_Details> createState() => _DetailsState();
+}
+
+class _DetailsState extends State<_Details> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = widget.results.isEmpty ? 'Tools used' : 'Engine output and tools';
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: () => setState(() => _open = !_open),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(_open ? Icons.expand_less : Icons.expand_more, size: 18, color: AppColors.secondary),
+            const SizedBox(width: 4),
+            Text(label, style: AppText.caption),
+          ]),
+        ),
+      ),
+      if (_open) ...[
+        for (final r in widget.results) ...[_EngineCard(r.text), const SizedBox(height: 6)],
+        if (widget.trace.isNotEmpty) Text('🔧 ${widget.trace.join(' · ')}', style: AppText.caption),
+      ],
+    ]);
   }
 }

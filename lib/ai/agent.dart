@@ -1,28 +1,41 @@
 // The assistant tab's agent: a chat that can call WeDriGo's own tools.
 //
-// How one turn works:
-// 1. The on-device model reads the chat (and an optional photo) and replies
-//    with JSON only: {"say": "...", "tool": "check_weather", "args": {...}}.
-// 2. The JSON is checked: unknown tools, sites, tasks and crews are refused.
-// 3. Tools that only read (weather, jobs, status) run at once. Their answer
-//    is the engine's own text, never the model's.
-// 4. Tools that change something (draft a job, alert the supervisor) wait
-//    for the user's Confirm.
-// Without the model, simple keyword rules pick the tool instead.
+// How one turn works (tool calling on Groq or the KIT KI-Toolbox):
+// 1. The model gets one system message (chat_prompts.dart), the whole chat
+//    so far as user / assistant / tool messages, and the tool definitions.
+// 2. It answers with text, or with tool calls. Tools that only read run at
+//    once and their result goes back as a tool message; then the model is
+//    called again. This repeats until it answers with text (at most
+//    [chatMaxSteps] calls).
+// 3. Tools that change something wait for the user's Confirm. The outcome
+//    goes back to the model as the tool result and it continues.
+// 4. Go / Delay / No-Go always come from the engine: its text is shown as a
+//    card under the model's answer.
+//
+// Photos still use the older one-shot JSON flow (the vision model has no
+// tool calling). Without AI, keyword rules pick the tool instead.
+// Every request and response is kept in [AssistantAgent.log] for the
+// AI inspector screen.
 
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
 import '../core/config.dart';
+import '../core/engine.dart' show Assessment, checkTask;
 import '../core/explain.dart';
 import '../core/format.dart';
 import '../core/rules.dart';
+import '../core/weather.dart' show loadForecast;
+import '../core/week_planner.dart' show WeekJob;
 import '../data/control_room.dart';
 import '../data/people.dart';
 import '../state/app_state.dart';
 import 'ai_tasks.dart';
+import 'chat_prompts.dart';
+import 'chat_backend.dart';
 import 'interfaces.dart';
-import 'prompts.dart';
+import 'prompts.dart' show hasKeyword, problemWords;
 
 /// What a tool hands back: the text to show, and what to open with it.
 class ToolResult {
@@ -34,14 +47,20 @@ class ToolResult {
   /// 'schedule' or 'jobs': a manager screen to open.
   final String? open;
 
-  const ToolResult(this.text, {this.check, this.open});
+  /// Extra facts for the model only (not shown in the chat).
+  final Map<String, Object?> data;
+
+  /// False for background information (forecast, limits): no card in the chat.
+  final bool show;
+
+  const ToolResult(this.text, {this.check, this.open, this.data = const {}, this.show = true});
+
+  /// The tool message content the model gets.
+  String forModel() => jsonEncode({'result': text, ...data});
 }
 
 class AgentTool {
   final String name;
-
-  /// For the model: what it does and its arguments.
-  final String help;
 
   /// True when it changes something: the user confirms first.
   final bool confirm;
@@ -52,7 +71,7 @@ class AgentTool {
 
   final Future<ToolResult> Function(Map<String, dynamic> args) run;
 
-  const AgentTool(this.name, this.help, {this.confirm = false, required this.missing, required this.run});
+  const AgentTool(this.name, {this.confirm = false, required this.missing, required this.run});
 }
 
 /// A step waiting for "Confirm".
@@ -63,10 +82,13 @@ class PendingAction {
   /// "Draft job: Blade delamination repair at Schonwohld".
   final String summary;
 
+  /// The model's tool call this answers; null for a keyword-rule action.
+  final String? toolCallId;
+
   /// null while waiting; true confirmed; false cancelled.
   bool? confirmed;
 
-  PendingAction(this.tool, this.args, this.summary);
+  PendingAction(this.tool, this.args, this.summary, {this.toolCallId});
 }
 
 class ChatMessage {
@@ -74,11 +96,16 @@ class ChatMessage {
   String text;
   final Uint8List? image;
 
-  /// "check_weather → engine" lines, shown small under the answer.
+  /// "AI: check_weather", "check_weather → engine" lines, shown small under the answer.
   final List<String> trace = [];
 
   PendingAction? action;
-  ToolResult? result;
+
+  /// Engine answers shown as cards under the text.
+  final List<ToolResult> results = [];
+
+  /// The last engine answer, if any.
+  ToolResult? get result => results.lastOrNull;
 
   /// True when the text came from the model (shown as an AI suggestion).
   bool aiText = false;
@@ -92,11 +119,32 @@ class AssistantAgent extends ChangeNotifier {
 
   AssistantAgent(this.app);
 
+  /// What the chat shows.
   final List<ChatMessage> messages = [];
+
+  /// What the model has seen: user, assistant (with tool calls) and tool
+  /// messages. The system message is built fresh for every call.
+  final List<Map<String, dynamic>> conversation = [];
+
+  /// Every request and response, for the AI inspector.
+  final AiLog log = AiLog();
+
   bool busy = false;
+
+  /// More actions from the same model answer, waiting for their own Confirm
+  /// card after the open one is answered: (tool, arguments, tool call id).
+  final List<(AgentTool, Map<String, dynamic>, String)> _queuedConfirms = [];
+
+  /// Which provider and model the chat uses (switch in the AI inspector).
+  final ChatBackend backend = ChatBackend();
+
+  /// True when the chat runs on a model with tool calling (Groq or KIT).
+  bool get usesTools => app.ai.enabled && backend.ready;
 
   void clear() {
     messages.clear();
+    conversation.clear();
+    _queuedConfirms.clear();
     notifyListeners();
   }
 
@@ -104,12 +152,13 @@ class AssistantAgent extends ChangeNotifier {
 
   // ----------------------------------------------------------------- Tools
 
-  Map<String, AgentTool> get tools => {for (final t in _manager ? _managerTools : _technicianTools) t.name: t};
+  Map<String, AgentTool> get tools =>
+      {for (final t in [..._sharedTools, ...(_manager ? _managerTools : _technicianTools)]) t.name: t};
 
-  late final List<AgentTool> _technicianTools = [
+  /// Read-only tools for both roles.
+  late final List<AgentTool> _sharedTools = [
     AgentTool(
       'check_weather',
-      'check_weather(site_id, task_id, date?, start_utc?): the engine\'s Go/Delay/No-Go and "be down by" for one task on one day.',
       missing: (a) => _site(a) == null
           ? 'Which site?'
           : _task(a) == null
@@ -117,28 +166,8 @@ class AssistantAgent extends ChangeNotifier {
               : null,
       run: _checkWeather,
     ),
-    AgentTool('task_status', 'task_status(): the task in progress, "be down by" and time left.', missing: (_) => null, run: (_) async => _taskStatus()),
-    AgentTool('my_jobs', 'my_jobs(): jobs the site manager assigned to my crew.', missing: (_) => null, run: (_) async => _myJobs()),
-    AgentTool(
-      'report_damage',
-      'report_damage(component, damage, severity: low|medium|high, task_id?, site_id?): saves a damage report and drafts the repair job for the manager. Use after a photo of damage.',
-      confirm: true,
-      missing: (a) => _text(a['damage']) == null ? 'What damage do you see?' : null,
-      run: _reportDamage,
-    ),
-    AgentTool(
-      'call_for_help',
-      'call_for_help(reason): alerts the supervisor now. Use for injury, being stuck, emergency or any danger.',
-      confirm: true,
-      missing: (_) => null,
-      run: _callForHelp,
-    ),
-  ];
-
-  late final List<AgentTool> _managerTools = [
     AgentTool(
       'find_best_days',
-      'find_best_days(site_id, task_id, from_date?): the engine checks the next 5 days for one task.',
       missing: (a) => _site(a) == null
           ? 'Which site?'
           : _task(a) == null
@@ -146,20 +175,46 @@ class AssistantAgent extends ChangeNotifier {
               : null,
       run: _findBestDays,
     ),
+    AgentTool('get_forecast', missing: (a) => _site(a) == null ? 'Which site?' : null, run: _getForecast),
+    AgentTool('get_task_limits', missing: (_) => null, run: (a) async => _getTaskLimits(a)),
+  ];
+
+  late final List<AgentTool> _technicianTools = [
+    AgentTool('task_status', missing: (_) => null, run: (_) => _taskStatus()),
+    AgentTool('my_jobs', missing: (_) => null, run: (_) async => _myJobs()),
+    AgentTool(
+      'report_damage',
+      confirm: true,
+      missing: (a) => _text(a['damage']) == null ? 'What damage do you see?' : null,
+      run: _reportDamage,
+    ),
+    AgentTool('call_for_help', confirm: true, missing: (_) => null, run: _callForHelp),
+  ];
+
+  late final List<AgentTool> _managerTools = [
+    AgentTool('crew_status', missing: (_) => null, run: (_) async => _crewStatus()),
+    AgentTool('list_week_jobs', missing: (_) => null, run: (_) async => _listWeekJobs()),
     AgentTool(
       'draft_job',
-      'draft_job(task_id, site_id, count?, earliest?, deadline?): adds a job to "Jobs this week". Use after a photo of damage too.',
       confirm: true,
       missing: (a) => _task(a) == null
           ? 'Which task?'
-          : _site(a) == null
-              ? 'Which site?'
-              : null,
+          : _task(a) == siteAccessTaskId
+              // The planner never places it: it is checked every day, as a banner.
+              ? 'Site access is not planned as a job: the app checks it every day for each site. Use find_best_days to see which days allow site access.'
+              : _site(a) == null
+                  ? 'Which site?'
+                  : null,
       run: _draftJob,
     ),
     AgentTool(
+      'remove_week_job',
+      confirm: true,
+      missing: (a) => _weekJob(a['job_id']) == null ? 'Which job? (job_id from list_week_jobs)' : null,
+      run: _removeWeekJob,
+    ),
+    AgentTool(
       'crew_unavailable',
-      'crew_unavailable(crew, date): a crew cannot work that day; the week is planned again.',
       confirm: true,
       missing: (a) => _crew(a['crew']) == null
           ? 'Which crew?'
@@ -168,16 +223,24 @@ class AssistantAgent extends ChangeNotifier {
               : null,
       run: _crewUnavailable,
     ),
-    AgentTool('plan_week', 'plan_week(): the planner schedules "Jobs this week" over 5 days.', missing: (_) => null, run: (_) => _planWeek()),
-    AgentTool('crew_status', 'crew_status(): who is on a turbine now and who needs attention.', missing: (_) => null, run: (_) async => _crewStatus()),
+    AgentTool('plan_week', missing: (_) => null, run: (_) => _planWeek()),
+    AgentTool(
+      'assign_plan',
+      confirm: true,
+      missing: (_) => (app.weekPlan?.placed.isEmpty ?? true) ? 'There is no planned week yet. Plan the week first.' : null,
+      run: _assignPlan,
+    ),
   ];
 
   // ------------------------------------------------------- Argument checks
 
+  /// Tasks this role may check and book.
+  List<TaskRule> get _allowedTasks =>
+      [for (final t in app.rules.tasks.values) if (_manager || t.role == Role.technician) t];
+
   String? _site(Map<String, dynamic> a) => siteOrNull(a['site_id'], app.rules);
 
-  String? _task(Map<String, dynamic> a) =>
-      taskOrNull(a['task_id'], {for (final t in app.rules.tasks.values) if (_manager || t.role == Role.technician) t.id});
+  String? _task(Map<String, dynamic> a) => taskOrNull(a['task_id'], {for (final t in _allowedTasks) t.id});
 
   /// True when [text] names a site (its first 4 letters are enough).
   bool _namesSite(String text) =>
@@ -199,7 +262,18 @@ class AssistantAgent extends ChangeNotifier {
     return null;
   }
 
-  // ----------------------------------------------------- Technician tools
+  WeekJob? _weekJob(Object? id) => app.weekJobs.where((j) => j.id == id).firstOrNull;
+
+  /// "HH:MM" → minutes of the day (any hour), or null.
+  int? _clockOrNull(Object? v) {
+    if (v is! String) return null;
+    final m = RegExp(r'^(\d{1,2}):(\d{2})$').firstMatch(v.trim());
+    if (m == null) return null;
+    final h = int.parse(m[1]!), min = int.parse(m[2]!);
+    return h > 24 || min > 59 ? null : (h * 60 + min).clamp(0, 24 * 60);
+  }
+
+  // --------------------------------------------------------- Shared tools
 
   Future<ToolResult> _checkWeather(Map<String, dynamic> a) async {
     final site = app.siteById(_site(a)!);
@@ -211,19 +285,147 @@ class AssistantAgent extends ChangeNotifier {
     final x = r.assessment;
     final slot = x.workSlot;
     final head = slot == null
-        ? 'NO-GO for ${task.name} at ${site.label}, ${formatDate(day)}: no safe window in working hours.'
+        ? 'NO-GO for ${task.name} at ${site.label}, ${formatDate(day)}: no safe window '
+            '${start == workStartMinutes ? 'in working hours' : 'from ${formatMinutes(start)} UTC to the end of working hours'}.'
         : '${x.decision.label.toUpperCase()} for ${task.name} at ${site.label}, ${formatDate(day)}: '
             '${formatSlot(slot.start, slot.end)}. Be down by ${formatClock(slot.end)}.';
-    return ToolResult('${_movedNote(site, asked, day)}$head\n${whyText(x)}', check: r);
+    return ToolResult(
+      '${_movedNote(site, asked, day)}$head\n${whyText(x)}',
+      check: r,
+      data: {
+        'checked_from_utc': formatMinutes(start),
+        'note': start == workStartMinutes
+            ? 'Checked from the start of working hours.'
+            : 'Checked only from ${formatMinutes(start)} UTC on. Earlier times that day were not checked.',
+        'engine_facts': _facts(x, slot?.end),
+        'forecast_source': r.snapshot.sourceLabel,
+      },
+    );
   }
 
-  ToolResult _taskStatus() {
+  Future<ToolResult> _findBestDays(Map<String, dynamic> a) async {
+    final site = app.siteById(_site(a)!);
+    final task = app.rules.tasks[_task(a)]!;
+    final asked = dayOrNull(a['from_date']) ?? app.clock.today;
+    final from = site.clampDay(asked);
+    final week = await app.checkDays(site: site, task: task, fromDay: from, days: lookAheadOptions.last);
+    final lines = [
+      for (final d in week.days)
+        '• ${formatDate(d.day)}: ${d.assessment == null ? 'no forecast' : d.assessment!.workSlot == null ? 'No-Go' : '${d.assessment!.decision.label} ${formatSlot(d.assessment!.workSlot!.start, d.assessment!.workSlot!.end)}'}',
+    ];
+    final best = week.bestDay;
+    return ToolResult('${_movedNote(site, asked, from)}${task.name} at ${site.label}:\n${lines.join('\n')}\n'
+        '${best == null ? 'No safe day in these 5 days.' : 'Best: ${formatDate(best.day)}.'}');
+  }
+
+  /// Hourly values for one site and day (information only).
+  Future<ToolResult> _getForecast(Map<String, dynamic> a) async {
+    final site = app.siteById(_site(a)!);
+    final asked = dayOrNull(a['date']) ?? app.clock.today;
+    final day = site.clampDay(asked);
+    final fromMin = _clockOrNull(a['from_utc']) ?? workStartMinutes;
+    final toMin = _clockOrNull(a['to_utc']) ?? workEndMinutes;
+    final from = siteTimeToUtc(day, fromMin), to = siteTimeToUtc(day, toMin < fromMin ? fromMin : toMin);
+    final snapshot = await loadForecast(site: site, from: from, to: to, variables: app.rules.variables, cache: app.cache);
+    final units = <String, String>{
+      for (final t in app.rules.tasks.values)
+        for (final l in t.limits) l.variable: l.unit,
+    };
+    final rows = [for (final r in snapshot.rows) if (!r.time.isBefore(from) && !r.time.isAfter(to)) r];
+    // One row per hour is enough for the model (the data has 10-minute steps).
+    final hourly = rows.where((r) => r.time.minute == 0).toList();
+    final shown = hourly.isEmpty ? rows : hourly;
+    final variables = {for (final r in shown) ...r.values.keys};
+    return ToolResult(
+      '${_movedNote(site, asked, day)}Forecast for ${site.label}, ${formatDate(day)}, '
+      '${formatMinutes(fromMin)}–${formatMinutes(toMin)} UTC: ${shown.length} rows.',
+      show: false,
+      data: {
+        'site': site.label,
+        'date': isoDay(day),
+        'forecast_source': snapshot.sourceLabel,
+        'variables': {
+          for (final v in variables) v: '${variableLabels[v] ?? v}${(units[v] ?? '').isEmpty ? '' : ' (${units[v]})'}',
+        },
+        'rows': [
+          for (final r in shown)
+            {
+              'time_utc': formatClockShort(r.time),
+              for (final e in r.values.entries) e.key: double.parse(e.value.toStringAsFixed(1)),
+            },
+        ],
+      },
+    );
+  }
+
+  ToolResult _getTaskLimits(Map<String, dynamic> a) {
+    final one = taskOrNull(a['task_id'], app.rules.tasks.keys.toSet());
+    final tasks = one == null ? app.rules.tasks.values.toList() : [app.rules.tasks[one]!];
+    return ToolResult(
+      one == null ? 'Weather limits for all ${tasks.length} tasks.' : 'Weather limits for ${tasks.first.name}.',
+      show: false,
+      data: {
+        'tasks': [
+          for (final t in tasks)
+            {
+              'task_id': t.id,
+              'name': t.name,
+              'done_by': t.role.label,
+              'needs_continuous_safe_window': t.window == null ? 'the whole working period' : formatDuration(t.window!),
+              'limits': [for (final l in t.limits) '${l.label} ${l.limitText}'],
+            },
+        ],
+        'notes_from_the_rules_file': app.rules.notes,
+      },
+    );
+  }
+
+  // ----------------------------------------------------- Technician tools
+
+  Future<ToolResult> _taskStatus() async {
     final c = app.myActive;
     if (c == null) return const ToolResult('No task in progress.');
     final left = c.phoneDownBy.difference(app.clock.now);
-    return ToolResult('${c.taskLabel} at ${c.siteLabel}. Be down by ${formatClock(c.phoneDownBy)} '
+    final text = '${c.taskLabel} at ${c.siteLabel}. Be down by ${formatClock(c.phoneDownBy)} '
         '(${left.isNegative ? 'overdue' : '${formatDuration(left)} left'}). '
-        'Climb-down alarm at ${formatClock(c.climbDownAt)}.');
+        'Climb-down alarm at ${formatClock(c.climbDownAt)}.';
+    final data = <String, Object?>{
+      'now_utc': formatDayTime(app.clock.now),
+      'work_slot_utc': formatSlot(c.workStart, c.workEnd),
+      'be_down_by_utc': formatDayTime(c.phoneDownBy),
+      'climb_down_alarm_utc': formatDayTime(c.climbDownAt),
+      'time_to_get_down': formatDuration(c.descent),
+      if (c.alertText != null) 'alert_on_phone': c.alertText,
+    };
+    // The engine's reasons for this task, from the current forecast.
+    final task = app.rules.tasks[c.taskId];
+    if (task != null) {
+      try {
+        final site = app.siteById(c.siteId);
+        final end = siteTimeToUtc(siteDay(c.workStart), workEndMinutes);
+        final snapshot = await loadForecast(
+          site: site,
+          from: c.workStart.subtract(site.warnAround),
+          to: end,
+          variables: app.rules.variables,
+          cache: app.cache,
+        );
+        final x = checkTask(
+          rows: snapshot.rows,
+          task: task,
+          site: site,
+          plannedStart: c.workStart,
+          required: c.workEnd.difference(c.workStart),
+          periodEnd: end,
+        );
+        data['engine_facts'] = _facts(x, c.phoneDownBy);
+        data['note'] = 'engine_facts are the engine\'s check of this task with the current forecast. '
+            '"Be down by" above is the time the alarm uses.';
+      } on Object catch (e) {
+        data['engine_facts_error'] = 'No forecast for this task right now ($e).';
+      }
+    }
+    return ToolResult(text, data: data);
   }
 
   ToolResult _myJobs() {
@@ -261,6 +463,19 @@ class AssistantAgent extends ChangeNotifier {
         'If you can, call ${manager.phone}.');
   }
 
+  /// The engine's facts for the model, with "be down by" as the app shows it.
+  /// The engine's own `must_be_down_by` is when conditions break (or work
+  /// plus descent ends), which can be later than the app's "be down by"
+  /// (the end of the work slot), so it is renamed to avoid two different
+  /// "be down by" times.
+  Map<String, Object?> _facts(Assessment x, DateTime? beDownBy) {
+    final f = Map<String, Object?>.of(assessmentFacts(x));
+    final breaks = f.remove('must_be_down_by_utc');
+    if (breaks != null) f['conditions_hold_until_utc'] = breaks;
+    if (beDownBy != null) f['be_down_by_utc'] = formatDayTime(beDownBy);
+    return f;
+  }
+
   /// Said first when the site's forecast does not cover the day asked for.
   String _movedNote(Site site, DateTime asked, DateTime used) => asked == used
       ? ''
@@ -268,19 +483,37 @@ class AssistantAgent extends ChangeNotifier {
 
   // -------------------------------------------------------- Manager tools
 
-  Future<ToolResult> _findBestDays(Map<String, dynamic> a) async {
-    final site = app.siteById(_site(a)!);
-    final task = app.rules.tasks[_task(a)]!;
-    final asked = dayOrNull(a['from_date']) ?? app.clock.today;
-    final from = site.clampDay(asked);
-    final week = await app.checkDays(site: site, task: task, fromDay: from, days: lookAheadOptions.last);
+  ToolResult _listWeekJobs() {
+    final last = app.weekFrom.add(const Duration(days: plannerDays - 1));
+    final plan = app.weekPlan;
+    String? scheduled(String id) {
+      final p = plan?.placed.where((p) => p.job.id == id).firstOrNull;
+      return p == null ? null : '${formatDate(p.day)} ${formatSlot(p.slot.start, p.slot.end)}, ${p.crew}';
+    }
+
     final lines = [
-      for (final d in week.days)
-        '• ${formatDate(d.day)}: ${d.assessment == null ? 'no forecast' : d.assessment!.workSlot == null ? 'No-Go' : '${d.assessment!.decision.label} ${formatSlot(d.assessment!.workSlot!.start, d.assessment!.workSlot!.end)}'}',
+      for (final j in app.weekJobs)
+        '• ${j.id}: ${j.task.name} at ${j.site.label}'
+            '${j.earliest == null ? '' : ', from ${formatDate(j.earliest!)}'}'
+            '${j.deadline == null ? '' : ', by ${formatDate(j.deadline!)}'}'
+            '${scheduled(j.id) == null ? '' : ' → ${scheduled(j.id)}'}',
     ];
-    final best = week.bestDay;
-    return ToolResult('${_movedNote(site, asked, from)}${task.name} at ${site.label}:\n${lines.join('\n')}\n'
-        '${best == null ? 'No safe day in these 5 days.' : 'Best: ${formatDate(best.day)}.'}');
+    final off = [
+      for (final e in app.crewOff.entries)
+        for (final d in e.value) '${e.key} off on ${formatDate(d)}',
+    ];
+    return ToolResult(
+      app.weekJobs.isEmpty
+          ? 'No jobs this week yet (week ${formatDate(app.weekFrom)} to ${formatDate(last)}).'
+          : 'Jobs this week (${formatDate(app.weekFrom)} to ${formatDate(last)}):\n${lines.join('\n')}',
+      open: 'jobs',
+      data: {
+        'week_planned': plan != null,
+        if (off.isNotEmpty) 'crews_off': off,
+        if (plan != null && plan.unplaced.isNotEmpty)
+          'not_scheduled': [for (final u in plan.unplaced) '${u.job.id}: ${u.job.task.name} at ${u.job.site.label}. ${u.reason}'],
+      },
+    );
   }
 
   Future<ToolResult> _draftJob(Map<String, dynamic> a) async {
@@ -309,6 +542,17 @@ class AssistantAgent extends ChangeNotifier {
     return ToolResult('$text Say "plan the week" to schedule it.', open: 'jobs');
   }
 
+  Future<ToolResult> _removeWeekJob(Map<String, dynamic> a) async {
+    final job = _weekJob(a['job_id'])!;
+    final placed = app.weekPlan?.placed.where((p) => p.job.id == job.id).firstOrNull;
+    if (placed != null) {
+      app.removePlaced(placed);
+    } else {
+      app.removeWeekJob(job);
+    }
+    return ToolResult('Removed ${job.task.name} at ${job.site.label} (${job.id}). ${app.weekJobs.length} jobs left.', open: 'jobs');
+  }
+
   Future<ToolResult> _crewUnavailable(Map<String, dynamic> a) async {
     final crew = _crew(a['crew'])!;
     final day = dayOrNull(a['date'])!;
@@ -334,6 +578,11 @@ class AssistantAgent extends ChangeNotifier {
     return ToolResult('${_planSummary(plan.placed.length, plan.unplaced.length)}\n${lines.join('\n')}', open: 'schedule');
   }
 
+  Future<ToolResult> _assignPlan(Map<String, dynamic> a) async {
+    final n = await app.assignAll();
+    return ToolResult('Sent $n scheduled jobs to the crews. Each crew sees them in My jobs.', open: 'schedule');
+  }
+
   String _planSummary(int placed, int unplaced) => '$placed of ${placed + unplaced} jobs scheduled.';
 
   ToolResult _crewStatus() {
@@ -356,6 +605,7 @@ class AssistantAgent extends ChangeNotifier {
 
   /// Handles one user message (text, a photo, or both).
   Future<ChatMessage> send(String text, {Uint8List? image}) async {
+    _dropOpenConfirms();
     final user = ChatMessage.user(text.trim(), image: image);
     messages.add(user);
     final reply = ChatMessage.assistant('…');
@@ -367,6 +617,7 @@ class AssistantAgent extends ChangeNotifier {
     } on Object catch (e) {
       reply.text = 'Something went wrong: $e';
     }
+    if (reply.text == '…') reply.text = '';
     busy = false;
     notifyListeners();
     return reply;
@@ -377,26 +628,166 @@ class AssistantAgent extends ChangeNotifier {
     if (!_manager && hasKeyword(user.text.toLowerCase().replaceAll('no problem', ''), problemWords)) {
       reply.text = 'Do you want me to alert your supervisor now?';
       _propose(reply, tools['call_for_help']!, {'reason': user.text});
+      if (usesTools) {
+        conversation.add({'role': 'user', 'content': user.text});
+        conversation.add({'role': 'assistant', 'content': '${reply.text} (Confirm button shown: ${reply.action!.summary})'});
+      }
       return;
     }
 
-    final decision = app.ai.available ? await _askModel(user) : null;
-    if (decision != null) {
-      reply.trace.add('AI: ${decision.tool ?? 'reply only'}');
-      reply.text = decision.say;
-      reply.aiText = true;
-      // A manager's photo job needs a site the user named: never a guessed one.
-      if (_manager && user.image != null && !_namesSite(user.text)) decision.args.remove('site_id');
-      if (decision.tool != null) await _use(reply, tools[decision.tool]!, decision.args);
-      return;
+    if (user.image != null) return _photoTurn(user, reply);
+
+    if (usesTools) {
+      final mark = conversation.length;
+      conversation.add({'role': 'user', 'content': user.text});
+      try {
+        await _runModel(reply);
+        return;
+      } on Object catch (e) {
+        // Back to before this turn, then the keyword rules.
+        conversation.removeRange(mark, conversation.length);
+        reply
+          ..results.clear()
+          ..action = null
+          ..aiText = false
+          ..trace.add('AI failed (${_shortError(e)}) → keyword rules');
+      }
+    } else {
+      reply.trace.add('No AI → keyword rules');
     }
-    if (user.image != null) {
+    await _ruleTurn(user, reply);
+  }
+
+  /// Calls the model until it answers with text, runs its tool calls, or
+  /// stops at a tool that needs Confirm.
+  Future<void> _runModel(ChatMessage reply) async {
+    for (var step = 1; step <= chatMaxSteps; step++) {
+      final message = await chatWithTools(
+        backend: backend,
+        messages: [
+          {'role': 'system', 'content': chatSystemPrompt(promptContext())},
+          ...conversation,
+        ],
+        tools: toolSpecs(),
+        log: log,
+        label: 'step $step',
+      );
+      final raw = (message['content'] as String?)?.trim() ?? '';
+      final calls = [for (final c in (message['tool_calls'] as List?) ?? const []) (c as Map).cast<String, dynamic>()];
+      // Thinking that leaked into the answer is cut off (the inspector keeps the raw reply).
+      final answer = calls.isEmpty ? _answerOnly(raw) : raw;
+      final content = calls.isEmpty ? _withoutValues(answer) : raw;
+      // Kept as sent back to the model: role, content and tool calls (not its reasoning).
+      conversation.add({
+        'role': 'assistant',
+        'content': content,
+        if (calls.isNotEmpty) 'tool_calls': calls,
+      });
+
+      if (calls.isEmpty) {
+        reply.trace.add(step == 1 ? 'AI: reply only' : 'AI: answer');
+        if (answer != _plain(raw).trim()) reply.trace.add('thinking text hidden (AI inspector)');
+        if (content != answer) reply.trace.add('weather values left out (on the card)');
+        reply.text = content.isEmpty ? 'The AI sent an empty answer. See the AI inspector.' : content;
+        reply.aiText = true;
+        return;
+      }
+      reply.trace.add('AI: ${[for (final c in calls) (c['function'] as Map)['name']].join(', ')}');
+      for (final call in calls) {
+        await _runCall(reply, call);
+      }
+      notifyListeners();
+      if (reply.action != null && reply.action!.confirmed == null) {
+        reply.text = content.isEmpty ? 'Please confirm or cancel:' : _plain(content);
+        reply.aiText = content.isNotEmpty;
+        return; // continues in [confirm]
+      }
+    }
+    reply.text = 'I could not finish this in $chatMaxSteps steps. The AI inspector shows what happened.';
+  }
+
+  /// Runs one tool call and adds its tool message (or proposes it for Confirm).
+  Future<void> _runCall(ChatMessage reply, Map<String, dynamic> call) async {
+    final id = call['id'] as String;
+    final fn = (call['function'] as Map).cast<String, dynamic>();
+    final name = fn['name'] as String? ?? '';
+    void answer(Map<String, Object?> content) =>
+        conversation.add({'role': 'tool', 'tool_call_id': id, 'content': jsonEncode(content)});
+
+    Map<String, dynamic> args;
+    try {
+      final raw = fn['arguments'];
+      final decoded = raw is String && raw.trim().isNotEmpty ? jsonDecode(raw) : (raw ?? <String, dynamic>{});
+      args = decoded is Map ? decoded.cast<String, dynamic>() : <String, dynamic>{};
+    } on FormatException {
+      reply.trace.add('$name: bad arguments');
+      return answer({'error': 'Not run: the arguments were not valid JSON.'});
+    }
+    final tool = tools[name];
+    if (tool == null) {
+      reply.trace.add('$name: unknown tool');
+      return answer({'error': 'Not run: there is no tool "$name". Tools: ${tools.keys.join(', ')}.'});
+    }
+    final question = tool.missing(args);
+    if (question != null) {
+      reply.trace.add('$name: missing → "$question"');
+      return answer({
+        'error': 'Not run: $question',
+        'what_to_do': 'Ask the user, or use an id from the system message. Never guess.',
+      });
+    }
+    if (tool.confirm) {
+      if (reply.action != null) {
+        // One Confirm card at a time: this one comes next.
+        _queuedConfirms.add((tool, args, id));
+        reply.trace.add('$name: next in line for Confirm');
+        return; // the tool message is added when it is answered
+      }
+      _propose(reply, tool, args, toolCallId: id);
+      return; // the tool message is added in [confirm]
+    }
+    try {
+      final result = await tool.run(args);
+      if (result.show) reply.results.add(result);
+      reply.trace.add('$name → WeDriGo engine');
+      answer({'result': result.text, ...result.data});
+    } on Object catch (e) {
+      reply.trace.add('$name: failed');
+      answer({'error': 'The tool failed: ${_shortError(e)}'});
+    }
+  }
+
+  /// Photos: the older one-shot JSON flow on the vision model (unchanged).
+  Future<void> _photoTurn(ChatMessage user, ChatMessage reply) async {
+    final decision = app.ai.available ? await _askModel(user) : null;
+    if (decision == null) {
       reply.text = app.ai.available
           ? 'I could not read this photo. Try again closer, or describe the damage in words.'
           : 'Photos need the offline assistant. Download it in Settings → Offline assistant.';
-      return;
+    } else {
+      reply.trace.add('AI (photo): ${decision.tool ?? 'reply only'}');
+      reply.text = decision.say;
+      reply.aiText = true;
+      // A manager's photo job needs a site the user named: never a guessed one.
+      if (_manager && !_namesSite(user.text)) decision.args.remove('site_id');
+      if (decision.tool != null) await _useDirect(reply, tools[decision.tool]!, decision.args);
     }
-    reply.trace.add(app.ai.available ? 'AI answer rejected → keyword rules' : 'No AI → keyword rules');
+    // So the tool-calling chat knows about the photo turn.
+    if (usesTools) {
+      conversation.add({'role': 'user', 'content': '${user.text} [photo attached]'});
+      conversation.add({
+        'role': 'assistant',
+        'content': [
+          reply.text,
+          if (reply.result != null) 'Tool result: ${reply.result!.text}',
+          if (reply.action != null) '(Confirm button shown: ${reply.action!.summary})',
+        ].join('\n'),
+      });
+    }
+  }
+
+  /// Without the model: the keyword rules pick a tool.
+  Future<void> _ruleTurn(ChatMessage user, ChatMessage reply) async {
     final routed = _ruleRoute(user.text);
     if (routed == null) {
       reply.text = _manager
@@ -406,11 +797,12 @@ class AssistantAgent extends ChangeNotifier {
       return;
     }
     reply.text = '';
-    await _use(reply, tools[routed.$1]!, routed.$2);
+    await _useDirect(reply, tools[routed.$1]!, routed.$2);
   }
 
-  /// Runs a reading tool now, or asks to confirm one that changes something.
-  Future<void> _use(ChatMessage reply, AgentTool tool, Map<String, dynamic> args) async {
+  /// Runs a reading tool now, or asks to confirm one that changes something
+  /// (photo and keyword turns).
+  Future<void> _useDirect(ChatMessage reply, AgentTool tool, Map<String, dynamic> args) async {
     final question = tool.missing(args);
     if (question != null) {
       reply.text = [reply.text, question].where((s) => s.isNotEmpty).join(' ');
@@ -423,20 +815,23 @@ class AssistantAgent extends ChangeNotifier {
     }
     final result = await tool.run(args);
     reply.trace.add('${tool.name} → WeDriGo engine');
-    reply.result = result;
+    reply.results.add(result);
   }
 
-  void _propose(ChatMessage reply, AgentTool tool, Map<String, dynamic> args) {
+  void _propose(ChatMessage reply, AgentTool tool, Map<String, dynamic> args, {String? toolCallId}) {
     final summary = switch (tool.name) {
       'report_damage' => 'Save damage report: ${args['component'] ?? 'turbine'}, ${args['damage']}'
           '${_task(args) == null ? '' : ' → draft "${app.rules.tasks[_task(args)]!.name}"'}',
       'call_for_help' => 'Alert ${siteManagerOf(app.profile).name}: "${args['reason'] ?? 'help'}"',
       'draft_job' => 'Add ${args['count'] is num && (args['count'] as num) > 1 ? '${args['count']} × ' : ''}'
-          '${app.rules.tasks[_task(args)]!.name} at ${app.siteById(_site(args)!).label} to Jobs this week',
+          '${app.rules.tasks[_task(args)]!.name} at ${app.siteById(_site(args)!).label} to Jobs this week'
+          '${dayOrNull(args['earliest']) != null && args['earliest'] == args['deadline'] ? ' for ${formatDate(dayOrNull(args['earliest'])!)}' : ''}',
       'crew_unavailable' => '${_crew(args['crew'])} is off on ${formatDate(dayOrNull(args['date'])!)}',
+      'remove_week_job' => 'Remove ${_weekJob(args['job_id'])!.task.name} at ${_weekJob(args['job_id'])!.site.label} from Jobs this week',
+      'assign_plan' => 'Send ${app.weekPlan?.placed.length ?? 0} scheduled jobs to the crews',
       _ => tool.name,
     };
-    reply.action = PendingAction(tool, args, summary);
+    reply.action = PendingAction(tool, args, summary, toolCallId: toolCallId);
     reply.trace.add('${tool.name}: waiting for your Confirm');
   }
 
@@ -445,13 +840,88 @@ class AssistantAgent extends ChangeNotifier {
     if (action == null || action.confirmed != null) return;
     action.confirmed = yes;
     notifyListeners();
+    ToolResult? result;
+    String? error;
     if (!yes) {
       m.trace.add('${action.tool.name}: cancelled');
     } else {
-      m.result = await action.tool.run(action.args);
-      m.trace.add('${action.tool.name} → done');
+      try {
+        result = await action.tool.run(action.args);
+        m.results.add(result);
+        m.trace.add('${action.tool.name} → done');
+      } on Object catch (e) {
+        error = _shortError(e);
+        m.trace.add('${action.tool.name}: failed');
+      }
     }
     notifyListeners();
+
+    final id = action.toolCallId;
+    if (id == null) {
+      // A keyword or photo action: tell the model what happened, as context.
+      if (usesTools) {
+        conversation.add({
+          'role': 'assistant',
+          'content': 'The user ${yes ? 'confirmed' : 'cancelled'}: ${action.summary}.'
+              '${result == null ? '' : ' Result: ${result.text}'}',
+        });
+      }
+      return;
+    }
+    conversation.add({
+      'role': 'tool',
+      'tool_call_id': id,
+      'content': jsonEncode(!yes
+          ? {'status': 'cancelled', 'result': 'The user tapped Cancel. Nothing was changed.'}
+          : error != null
+              ? {'status': 'failed', 'error': error}
+              : {'status': 'done', 'result': result!.text, ...result.data}),
+    });
+    // The next action from the same answer gets its own Confirm card first.
+    if (_queuedConfirms.isNotEmpty) {
+      final (tool, args, callId) = _queuedConfirms.removeAt(0);
+      final next = ChatMessage.assistant('Next:');
+      _propose(next, tool, args, toolCallId: callId);
+      messages.add(next);
+      notifyListeners();
+      return;
+    }
+    // The model continues in a new message.
+    final follow = ChatMessage.assistant('…');
+    messages.add(follow);
+    busy = true;
+    notifyListeners();
+    try {
+      await _runModel(follow);
+    } on Object catch (e) {
+      follow.text = 'The AI could not continue: ${_shortError(e)}';
+    }
+    busy = false;
+    notifyListeners();
+  }
+
+  /// A new message while a model's action waits for Confirm: it was not
+  /// confirmed. The model must get an answer for every tool call.
+  void _dropOpenConfirms() {
+    for (final (tool, _, callId) in _queuedConfirms) {
+      conversation.add({
+        'role': 'tool',
+        'tool_call_id': callId,
+        'content': jsonEncode({'status': 'not done', 'result': 'The user wrote a new message before confirming ${tool.name}.'}),
+      });
+    }
+    _queuedConfirms.clear();
+    for (final m in messages) {
+      final a = m.action;
+      if (a == null || a.confirmed != null || a.toolCallId == null) continue;
+      a.confirmed = false;
+      m.trace.add('${a.tool.name}: not confirmed');
+      conversation.add({
+        'role': 'tool',
+        'tool_call_id': a.toolCallId,
+        'content': jsonEncode({'status': 'not done', 'result': 'The user did not confirm and wrote a new message instead.'}),
+      });
+    }
   }
 
   /// The last message still waiting for Confirm, if any.
@@ -462,13 +932,97 @@ class AssistantAgent extends ChangeNotifier {
     return null;
   }
 
+  /// The answer without thinking text that leaked into it. Answers are bullet
+  /// lines (chat_prompts.dart): when there are bullets, only the last block
+  /// of bullet lines is kept, plus a question right after it.
+  String _answerOnly(String text) {
+    final clean = _plain(text.replaceAll(RegExp(r'<think>.*?</think>', dotAll: true), '')).trim();
+    final lines = clean.split('\n');
+    bool bullet(String l) => RegExp(r'^\s*([-•*]|\d+[.)])\s+').hasMatch(l);
+    final last = lines.lastIndexWhere(bullet);
+    if (last < 0) return clean;
+    var first = last;
+    while (first > 0 && (bullet(lines[first - 1]) || (lines[first - 1].trim().isNotEmpty && !bullet(lines[first - 1]) && lines[first - 1].startsWith('  ')))) {
+      first--;
+    }
+    final block = lines.sublist(first, last + 1).map((l) => l.trimRight()).toList();
+    final after = lines.sublist(last + 1).where((l) => l.trim().isNotEmpty).toList();
+    if (after.length == 1 && after.first.trim().endsWith('?')) block.add(after.first.trim());
+    return block.join('\n');
+  }
+
+  /// Bracketed weather values like "(12.3 m/s, limit 12 m/s)" or "(99 % against
+  /// the 95 % limit)" are cut, unless the user asked for numbers: the engine
+  /// card shows the values, the answer explains them in words.
+  String _withoutValues(String text) {
+    final asked = conversation.lastWhere((m) => m['role'] == 'user', orElse: () => const {})['content'];
+    final wantsNumbers = asked is String &&
+        RegExp(r'\b(numbers?|values?|exact(ly)?|how (much|strong|windy|high|wet|cold|humid))\b|m/s|%', caseSensitive: false)
+            .hasMatch(asked);
+    if (wantsNumbers) return text;
+    return text
+        .replaceAll(RegExp(r'\s*\([^()]*\d[^()]*(m/s|%|mm|°C|km/h|kn)[^()]*\)'), '')
+        .replaceAllMapped(RegExp(r' +([.,;:])'), (m) => m[1]!);
+  }
+
+  /// Markdown the chat cannot show (**bold**, # headings) as plain text.
+  String _plain(String text) => text
+      .replaceAll(RegExp(r'\*\*|__'), '')
+      .replaceAll(RegExp(r'^#{1,6}\s*', multiLine: true), '');
+
+  String _shortError(Object e) {
+    final s = '$e';
+    return s.length <= 200 ? s : '${s.substring(0, 200)}…';
+  }
+
   // ---------------------------------------------------------------- Model
+
+  /// Everything the prompts need right now.
+  ChatPromptContext promptContext() {
+    final me = app.profile;
+    final c = app.myActive;
+    return ChatPromptContext(
+      manager: _manager,
+      userName: me?.name,
+      crew: me?.crew,
+      managerName: siteManagerOf(me).name,
+      now: app.clock.now,
+      today: app.clock.today,
+      sites: siteList(app.rules),
+      tasks: taskList(_allowedTasks),
+      crews: [for (final c in app.crews) crewWithLead(c.name, me)],
+      forecastDays: [
+        for (final s in app.rules.sites.values)
+          if (s.firstDay != null && s.lastDay != null)
+            '${s.label} ${isoDay(s.firstDay!).substring(0, 10)} to ${isoDay(s.lastDay!).substring(0, 10)}',
+      ],
+      currentSite: () {
+        final site = app.siteById(c?.siteId ?? (_manager ? app.manager.siteId : app.tech.siteId));
+        return '${site.label} (${site.id})';
+      }(),
+      activeTask: c == null ? null : '${c.taskLabel} at ${c.siteLabel}, be down by ${formatClock(c.phoneDownBy)}',
+      tools: tools.keys.toList(),
+    );
+  }
+
+  /// The tool definitions sent with every call.
+  List<Map<String, dynamic>> toolSpecs() => chatToolSpecs(
+        tools.keys.toList(),
+        siteIds: app.rules.sites.keys.toList(),
+        taskIds: [for (final t in _allowedTasks) t.id],
+      );
+
+  /// What the next request would send (for the inspector).
+  List<Map<String, dynamic>> nextRequestMessages() => [
+        {'role': 'system', 'content': chatSystemPrompt(promptContext())},
+        ...conversation,
+      ];
 
   Future<_Decision?> _askModel(ChatMessage user) {
     final names = tools.keys.toSet();
     return app.ai.json(
       'agent',
-      _prompt(user),
+      photoTurnPrompt(promptContext(), toolHelp: toolHelpLines(toolSpecs()), history: _history(user), userText: user.text),
       (j) {
         final say = j['say'];
         final tool = j['tool'];
@@ -482,82 +1036,17 @@ class AssistantAgent extends ChangeNotifier {
     );
   }
 
-  String _prompt(ChatMessage user) {
-    final me = app.profile;
-    final today = app.clock.today;
-    final tasks = [for (final t in app.rules.tasks.values) if (_manager || t.role == Role.technician) t];
-    // The last 6 messages, with each tool's answer, so follow-ups like
-    // "ok, book it for that day" know the site, task and date.
-    final history = messages
-        .where((m) => m != user && m.text != '…')
-        .toList()
-        .reversed
-        .take(6)
-        .toList()
-        .reversed
-        .map((m) => '${m.fromUser ? 'User' : 'Assistant'}: ${m.text}${m.image == null ? '' : ' [photo]'}'
-            '${m.result == null ? '' : ' [Tool answer: ${_short(m.result!.text)}]'}')
-        .join('\n');
-    final photo = _manager ? 'call draft_job with the repair task' : 'call report_damage';
-    final d1 = isoDay(today.add(const Duration(days: 1))).substring(0, 10);
-    final d3 = isoDay(today.add(const Duration(days: 3))).substring(0, 10);
-    // Worked examples (few-shot), one of them a follow-up. Left out with a
-    // photo, to keep the prompt small for the phone's model.
-    final examples = user.image != null
-        ? ''
-        : _manager
-            ? '''
-Examples:
-User: when's the best time to swap a blade at natenstedt
-{"say": "Let me check the next days.", "tool": "find_best_days", "args": {"site_id": "natenstedt", "task_id": "blade_replacement"}}
-User: ok book it for the best day   (after a find_best_days answer for $d3)
-{"say": "Adding it for that day.", "tool": "draft_job", "args": {"task_id": "blade_replacement", "site_id": "natenstedt", "earliest": "$d3", "deadline": "$d3"}}
-User: we need 2 tower checks at leiferde before $d3
-{"say": "Adding two tower inspections.", "tool": "draft_job", "args": {"task_id": "tower_inspection", "site_id": "leiferde", "count": 2, "deadline": "$d3"}}
-User: alex's crew can't come in tomorrow
-{"say": "Noted.", "tool": "crew_unavailable", "args": {"crew": "Crew 2", "date": "$d1"}}
-User: need a crane job
-{"say": "At which site?", "tool": null, "args": {}}
-'''
-            : '''
-Examples:
-User: can i go up at leiferde tmrw for the tower check?
-{"say": "Checking tomorrow at Leiferde.", "tool": "check_weather", "args": {"site_id": "leiferde", "task_id": "tower_inspection", "date": "$d1"}}
-User: how's the wind looking
-{"say": "Which site and which task?", "tool": null, "args": {}}
-User: suderdeich, blade repair, around 10   (follow-up to the question above)
-{"say": "Checking blade repair at Suderdeich.", "tool": "check_weather", "args": {"site_id": "suderdeich", "task_id": "blade_delamination_repair", "start_utc": "10:00"}}
-User: theres oil dripping from the gearbox
-{"say": "That looks like a gearbox oil leak. Keep clear of it and report it.", "tool": "report_damage", "args": {"component": "gearbox", "damage": "oil leak", "severity": "medium"}}
-User: schedule the blade repair for friday
-{"say": "Planning jobs is your site manager's work. I can check Friday's weather for you, or report the damage so they plan it.", "tool": null, "args": {}}
-''';
-    return '''
-You are the WeDriGo assistant on the phone of a wind turbine ${_manager ? 'site manager' : 'technician in ${me?.crew ?? 'a crew'}'}.
-Reply with JSON only: {"say": string, "tool": string or null, "args": object}
-Rules:
-- You never decide whether work is safe. Go, No-Go, weather windows and "be down by" come only from the tools. Never guess them.
-- "say" is 1 or 2 short sentences. When you call a tool, "say" only introduces it.
-- Use the chat so far: "it", "that day", "there" and short answers like "Suderdeich" refer to earlier messages.
-- Photo of turbine damage: in "say" name the likely problem and one safe next step, as a suggestion that a person must check. Then $photo.
-- Damage described in words: ${_manager ? 'call draft_job with the repair task' : 'call report_damage (site and task are optional)'}.
-${_manager ? '''- "Who is working", "on a turbine", "crew status", "where are my crews": call crew_status (no site needed).
-- "Schedule/book/add it for a day": call draft_job with earliest and deadline set to that day. The planner picks the time.
-- "Plan the week", "make the schedule": call plan_week.
-''' : '''- "How long", "time left", "when must I be down": call task_status.
-- Only the site manager plans and books jobs. If asked to schedule, say so and offer a weather check for that day. After a Go you can open the result and start the task.
-'''}- Only for a weather check or a job: if the site or task is missing, ask in "say" and use tool null.
-- Dates: for today, tomorrow or a weekday, copy the date from this list. Never compute it.
-${[for (var i = 0; i < 8; i++) isoDay(today.add(Duration(days: i)))].join(', ')} (the first is today).
-A date like "29 June" without a year is in ${today.year}: write ${today.year}-06-29.
-Working hours $workingHoursText. Times as HH:MM UTC.
-Site ids: ${siteList(app.rules)}
-Task ids: ${taskList(tasks)}
-${_manager ? 'Crews: ${[for (final c in app.crews) crewWithLead(c.name, me)].join(', ')}\n' : ''}Tools:
-${[for (final t in tools.values) '- ${t.help}'].join('\n')}
-$examples${history.isEmpty ? '' : 'Chat so far:\n$history\n'}User: ${user.text.isEmpty ? '(photo)' : user.text}${user.image == null ? '' : ' [photo attached]'}
-JSON:''';
-  }
+  /// The last 6 messages as text, for the photo prompt.
+  String _history(ChatMessage user) => messages
+      .where((m) => m != user && m.text != '…')
+      .toList()
+      .reversed
+      .take(6)
+      .toList()
+      .reversed
+      .map((m) => '${m.fromUser ? 'User' : 'Assistant'}: ${m.text}${m.image == null ? '' : ' [photo]'}'
+          '${m.result == null ? '' : ' [Tool answer: ${_short(m.result!.text)}]'}')
+      .join('\n');
 
   /// A tool answer on one line, at most 300 characters, for the chat history.
   String _short(String text) {

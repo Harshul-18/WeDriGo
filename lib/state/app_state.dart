@@ -258,6 +258,8 @@ class AppState extends ChangeNotifier {
 
     room.addListener(state.notifyListeners);
     state.ai.addListener(state.notifyListeners);
+    state.assistant.addListener(state.notifyListeners); // chat steps show as they happen
+    state.assistant.backend.addListener(state.notifyListeners); // provider or model switched
     unawaited(state.ai.init()); // checks the phone and the model in the background
     clock.addListener(state.notifyListeners);
     log.addListener(state.notifyListeners);
