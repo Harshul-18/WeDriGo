@@ -4,6 +4,7 @@ import '../../core/format.dart';
 import '../theme.dart';
 import 'basics.dart';
 import 'buttons.dart';
+import '../../core/i18n.dart';
 
 /// Opens a bottom sheet in the app's style (grey, rounded top, grabber).
 /// The Android back button and gesture close it.
@@ -29,7 +30,8 @@ Future<T?> showAppSheet<T>(BuildContext context, WidgetBuilder builder, {bool ta
                   height: 5,
                   decoration: BoxDecoration(color: AppColors.separator, borderRadius: BorderRadius.circular(3)),
                 ),
-                if (tall) Expanded(child: builder(context)) else builder(context),
+                // Flexible: a long list scrolls inside the sheet instead of overflowing.
+                if (tall) Expanded(child: builder(context)) else Flexible(child: builder(context)),
               ],
             ),
           ),
@@ -56,7 +58,7 @@ class SheetHeader extends StatelessWidget {
                 child: TextLink('Cancel', style: AppText.body, onTap: () => Navigator.of(context).pop()),
               ),
             ),
-            Text(title, style: AppText.headline),
+            Text(t(title), style: AppText.headline),
             Expanded(
               child: Align(
                 alignment: Alignment.centerRight,
@@ -76,6 +78,7 @@ Future<DateTime?> pickDay(
   required List<DateTime> days,
   required DateTime selected,
   required DateTime today,
+  String? Function(DateTime day)? note,
 }) =>
     showAppSheet<DateTime>(
       context,
@@ -91,7 +94,7 @@ Future<DateTime?> pickDay(
                 for (final d in days)
                   ListRow(
                     title: formatRelativeDay(d, today),
-                    detail: d.difference(today).inDays < 2 ? formatDate(d) : null,
+                    detail: note?.call(d) ?? (d.difference(today).inDays < 2 ? formatDate(d) : null),
                     checked: d == selected,
                     onTap: () => Navigator.of(context).pop(d),
                   ),
@@ -102,9 +105,17 @@ Future<DateTime?> pickDay(
       ),
     );
 
-/// Lets the user pick a local time in 10-minute steps.
-Future<int?> pickTime(BuildContext context, {required int selected, String title = 'Time'}) {
-  var current = (selected ~/ 10).clamp(0, 143);
+/// Lets the user pick a UTC time in 10-minute steps, from [from] up to
+/// (not including) [to], in minutes after midnight.
+Future<int?> pickTime(
+  BuildContext context, {
+  required int selected,
+  String title = 'Time',
+  int from = 0,
+  int to = 24 * 60,
+}) {
+  final count = (to - from) ~/ 10;
+  var current = ((selected - from) ~/ 10).clamp(0, count - 1);
   final controller = FixedExtentScrollController(initialItem: current);
   return showAppSheet<int>(
     context,
@@ -112,8 +123,8 @@ Future<int?> pickTime(BuildContext context, {required int selected, String title
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SheetHeader(title, actionLabel: 'Done', onAction: () => Navigator.of(context).pop(current * 10)),
-        const Text('Local time', textAlign: TextAlign.center, style: AppText.footnote),
+        SheetHeader(title, actionLabel: 'Done', onAction: () => Navigator.of(context).pop(from + current * 10)),
+        const Text('UTC', textAlign: TextAlign.center, style: AppText.footnote),
         SizedBox(
           height: 220,
           child: ListWheelScrollView.useDelegate(
@@ -123,8 +134,8 @@ Future<int?> pickTime(BuildContext context, {required int selected, String title
             physics: const FixedExtentScrollPhysics(),
             onSelectedItemChanged: (i) => current = i,
             childDelegate: ListWheelChildBuilderDelegate(
-              childCount: 144,
-              builder: (context, i) => Center(child: Text(formatMinutes(i * 10), style: AppText.title3)),
+              childCount: count,
+              builder: (context, i) => Center(child: Text(formatMinutes(from + i * 10), style: AppText.title3)),
             ),
           ),
         ),

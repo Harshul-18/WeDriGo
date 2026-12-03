@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
+import '../../core/i18n.dart';
 
 enum PillStyle { filled, tinted, plain }
 
@@ -47,7 +48,7 @@ class PillButton extends StatelessWidget {
                       height: 22,
                       child: CircularProgressIndicator(strokeWidth: 2.5, color: foreground),
                     )
-                  : Text(label, style: AppText.headline.copyWith(color: foreground)),
+                  : Text(t(label), style: AppText.headline.copyWith(color: foreground)),
             ),
           ),
         ),
@@ -72,7 +73,7 @@ class PickerPill extends StatelessWidget {
           onTap: onTap,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            child: Text(label, style: AppText.body),
+            child: Text(t(label), style: AppText.body),
           ),
         ),
       );
@@ -92,7 +93,7 @@ class TextLink extends StatelessWidget {
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 6),
-          child: Text(label, style: style.copyWith(color: AppColors.accent)),
+          child: Text(t(label), style: style.copyWith(color: AppColors.accent)),
         ),
       );
 }

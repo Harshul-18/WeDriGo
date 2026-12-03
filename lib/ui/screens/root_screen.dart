@@ -5,6 +5,7 @@ import '../../core/rules.dart';
 import '../../state/app_state.dart';
 import '../widgets/tab_bar.dart';
 import 'active_task_screen.dart';
+import 'assistant_chat_screen.dart';
 import 'crews_screen.dart';
 import 'my_jobs_screen.dart';
 import 'plan_screen.dart';
@@ -37,7 +38,7 @@ class HomeTabs extends StatefulWidget {
 
 class _HomeTabsState extends State<HomeTabs> {
   int _index = 0;
-  final _navigators = [GlobalKey<NavigatorState>(), GlobalKey<NavigatorState>()];
+  final _navigators = [GlobalKey<NavigatorState>(), GlobalKey<NavigatorState>(), GlobalKey<NavigatorState>()];
 
   Widget _tab(int i, Widget screen) => Navigator(
         key: _navigators[i],
@@ -57,6 +58,7 @@ class _HomeTabsState extends State<HomeTabs> {
           children: [
             _tab(0, const PlanScreen()),
             _tab(1, manager ? const CrewsScreen() : const MyJobsScreen()),
+            _tab(2, const AssistantChatScreen()),
           ],
         ),
         bottomNavigationBar: AppTabBar(
@@ -70,6 +72,7 @@ class _HomeTabsState extends State<HomeTabs> {
             manager
                 ? TabItem(Icons.groups_outlined, 'Crews', badge: app.room.needAttention.length)
                 : TabItem(Icons.work_outline, 'My jobs', badge: app.newJobCount),
+            const TabItem(Icons.auto_awesome_outlined, 'Assistant'),
           ],
         ),
       ),

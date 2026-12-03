@@ -1,8 +1,7 @@
-import 'dart:math' as math;
-
 import 'package:flutter/services.dart' show rootBundle;
 
 import 'format.dart';
+import 'i18n.dart';
 
 enum Role {
   technician('Site technician'),
@@ -35,6 +34,7 @@ enum Comparison {
 
 const Map<String, String> variableLabels = {
   'ws_10m': 'Wind speed',
+  'r_100m': 'Relative humidity at 100 m',
   'ws_100m': 'Wind speed at 100 m',
   'wg_10m': 'Wind gusts',
   'wg_100m': 'Wind gusts at 100 m',
@@ -58,65 +58,27 @@ class LimitRule {
   final double threshold;
   final String unit;
 
-  /// For a computed limit: the forecast variable it is worked out from,
-  /// multiplied by [scale]. Example: the gust at hook height is
-  /// `ws_10m` × 1.65 at 50 m.
-  final String? scaleFrom;
-  final double scale;
-
-  /// Name shown instead of the variable's label.
-  final String? labelOverride;
-
-  /// True for WeDriGo's own safety checks, which can only make a verdict
-  /// stricter than the organisers' thresholds.
-  final bool extra;
-
   const LimitRule({
     required this.variable,
     required this.op,
     required this.threshold,
     this.unit = '',
-    this.scaleFrom,
-    this.scale = 1,
-    this.labelOverride,
-    this.extra = false,
   });
 
-  String get label => labelOverride ?? variableLabels[variable] ?? variable;
-
-  /// The forecast variable this limit reads.
-  String get sourceVariable => scaleFrom ?? variable;
+  String get label => t(variableLabels[variable] ?? variable);
 
   /// The value this limit checks in one forecast step, or null when missing.
-  double? valueIn(Map<String, double> values) {
-    final source = scaleFrom;
-    if (source == null) return values[variable];
-    final v = values[source];
-    return v == null ? null : double.parse((v * scale).toStringAsFixed(2));
-  }
+  double? valueIn(Map<String, double> values) => values[variable];
 
   bool get isUpperLimit => op == Comparison.lt || op == Comparison.le;
 
-  /// Wind limits get stricter margins further ahead (see [effectiveThreshold]).
-  bool get isWindLimit =>
-      variable.startsWith('ws_') || variable.startsWith('wg_') || variable == hookGustVariable;
-
-  /// [threshold] scaled by [alpha] for wind upper limits; others unchanged.
-  ///
-  /// Inspired by the DNV-ST-N001 alpha factor: the further ahead a forecast,
-  /// the more margin it needs. Values are set per site, not a standard.
-  double effectiveThreshold(double alpha) =>
-      alpha < 1 && isUpperLimit && isWindLimit && threshold > 0 ? threshold * alpha : threshold;
-
-  bool isSatisfied(double value, {double alpha = 1}) {
-    final t = effectiveThreshold(alpha);
-    return switch (op) {
-      Comparison.lt => value < t,
-      Comparison.le => value <= t,
-      Comparison.gt => value > t,
-      Comparison.ge => value >= t,
-    };
-  }
+  /// True when [value] keeps this limit. No margins: the organisers' rule.
+  bool isSatisfied(double value) => switch (op) {
+        Comparison.lt => value < threshold,
+        Comparison.le => value <= threshold,
+        Comparison.gt => value > threshold,
+        Comparison.ge => value >= threshold,
+      };
 
   /// Distance from [value] to the limit; positive while the limit holds.
   double margin(double value) =>
@@ -130,48 +92,28 @@ class LimitRule {
   String get limitText => '${op.symbol} ${formatNumber(threshold)}$unitSuffix';
 }
 
-/// Variable name of the computed 3-second gust at hook height.
-const String hookGustVariable = 'gust_hook';
-
-/// Gust factor from the 10 m mean wind to the 3-second gust at height [z]
-/// metres: (z/10)^0.14 + 0.4 (EN 13000 / FEM 5.016).
-double hookGustFactor(double z) => math.pow(z / 10, 0.14) + 0.4;
-
-/// WeDriGo's extra safety settings for a task, from `assets/task_settings.csv`.
-class TaskSettings {
-  /// Highest point of the boom or hook in metres, for lifting tasks.
-  final double? liftHeightM;
-
-  /// Crane chart limit for the 3-second gust at that height, in m/s.
-  final double? chartGustLimit;
-
-  /// Longest continuous rope suspension allowed, for rope-access tasks.
-  final Duration? maxSuspension;
-
-  const TaskSettings({this.liftHeightM, this.chartGustLimit, this.maxSuspension});
-
-  static const none = TaskSettings();
-}
-
 /// A task with the continuous weather window it needs.
 class TaskRule {
   final String id;
-  final String label;
+
+  /// English name from thresholds.csv. Stored in jobs and logs.
+  final String name;
+
+  /// The name in the app's language, for display.
+  String get label => t(name);
   final Role role;
 
   /// Null when the task needs the whole working period (site access).
   final Duration? window;
   final List<LimitRule> limits;
-  final TaskSettings settings;
 
   const TaskRule({
     required this.id,
-    required this.label,
+    required String label,
     required this.role,
     required this.window,
     required this.limits,
-    this.settings = TaskSettings.none,
-  });
+  }) : name = label;
 
   bool get coversWorkingPeriod => window == null;
 
@@ -179,52 +121,9 @@ class TaskRule {
       window == null ? 'whole working period' : formatDuration(window!);
 
   /// Forecast variables the limits read.
-  Set<String> get variables => {for (final l in limits) l.sourceVariable};
-
-  /// True when WeDriGo adds checks to the organisers' limits.
-  bool get hasExtraChecks => limits.any((l) => l.extra);
-
-  /// The task with the organisers' limits only.
-  TaskRule get organiserRule => hasExtraChecks
-      ? TaskRule(
-          id: id,
-          label: label,
-          role: role,
-          window: window,
-          limits: [for (final l in limits) if (!l.extra) l],
-          settings: settings,
-        )
-      : this;
-
-  /// The task with [settings] applied: a lifting task also checks the gust
-  /// at hook height against the crane chart limit.
-  TaskRule withSettings(TaskSettings s) {
-    final height = s.liftHeightM;
-    final chart = s.chartGustLimit;
-    final base = [for (final l in limits) if (!l.extra) l];
-    return TaskRule(
-      id: id,
-      label: label,
-      role: role,
-      window: window,
-      settings: s,
-      limits: [
-        ...base,
-        if (height != null && chart != null)
-          LimitRule(
-            variable: hookGustVariable,
-            op: Comparison.lt,
-            threshold: chart,
-            unit: 'm/s',
-            scaleFrom: 'ws_10m',
-            scale: double.parse(hookGustFactor(height).toStringAsFixed(3)),
-            labelOverride: 'Gust at ${formatNumber(height)} m hook height',
-            extra: true,
-          ),
-      ],
-    );
-  }
+  Set<String> get variables => {for (final l in limits) l.variable};
 }
+
 
 class Site {
   final String id;
@@ -240,6 +139,14 @@ class Site {
   /// Day the screens open on, for a repeatable demo. Optional.
   final DateTime? demoDay;
 
+  /// Forecast-drift warning: look this far before and after the work for a
+  /// broken limit (`warn_hours`, default 4 h)...
+  final Duration warnAround;
+
+  /// ...but only at forecast points at least this far ahead of now
+  /// (`warn_after_hours`, default 6 h). Nearer forecasts are trusted.
+  final Duration warnAfter;
+
   const Site({
     required this.id,
     required this.label,
@@ -248,6 +155,8 @@ class Site {
     this.firstDay,
     this.lastDay,
     this.demoDay,
+    this.warnAround = const Duration(hours: 4),
+    this.warnAfter = const Duration(hours: 6),
   });
 
   /// Earliest day the date picker offers.
@@ -276,6 +185,10 @@ DateTime _today() {
   final now = DateTime.now().toUtc();
   return DateTime.utc(now.year, now.month, now.day);
 }
+
+/// "4" or "2.5" hours; [fallback] when empty.
+Duration _parseHours(String value, double fallback) =>
+    Duration(minutes: ((value.isEmpty ? fallback : double.parse(value)) * 60).round());
 
 DateTime? _parseDay(String value) {
   if (value.isEmpty) return null;
@@ -397,7 +310,7 @@ Duration? _parseWindow(String value) {
   );
 }
 
-/// Parses rows of `id,label,lat,lon[,first_day,last_day,demo_day]`.
+/// Parses rows of `id,label,lat,lon[,first_day,last_day,demo_day,warn_hours,warn_after_hours]`.
 ///
 /// `first_day` and `last_day` (YYYY-MM-DD, UTC) are optional and limit the
 /// date pickers to the days the forecast data covers.
@@ -409,6 +322,7 @@ Map<String, Site> parseSitesCsv(String csv) {
   final cId = col('id'), cLabel = col('label'), cLat = col('lat'), cLon = col('lon');
   final cFirst = header.indexOf('first_day'), cLast = header.indexOf('last_day');
   final cDemo = header.indexOf('demo_day');
+  final cWarn = header.indexOf('warn_hours'), cWarnAfter = header.indexOf('warn_after_hours');
   final sites = <String, Site>{};
   for (final line in lines.skip(1)) {
     String optional(int i) => i >= 0 && i < line.cells.length ? line.cells[i] : '';
@@ -421,6 +335,8 @@ Map<String, Site> parseSitesCsv(String csv) {
         firstDay: _parseDay(optional(cFirst)),
         lastDay: _parseDay(optional(cLast)),
         demoDay: _parseDay(optional(cDemo)),
+        warnAround: _parseHours(optional(cWarn), 4),
+        warnAfter: _parseHours(optional(cWarnAfter), 6),
       );
       if (site.firstDay != null &&
           site.lastDay != null &&
@@ -435,35 +351,6 @@ Map<String, Site> parseSitesCsv(String csv) {
   return sites;
 }
 
-/// Parses rows of `task_id,lift_height_m,chart_gust_limit_ms,max_suspension_hours`.
-/// Empty cells mean the setting does not apply.
-Map<String, TaskSettings> parseTaskSettingsCsv(String csv) {
-  final lines = _csvLines(csv, []);
-  if (lines.isEmpty) return const {};
-  final header = lines.first.cells;
-  final col = _columnFinder(header, 'task settings CSV');
-  final cTask = col('task_id');
-  final cHeight = header.indexOf('lift_height_m');
-  final cChart = header.indexOf('chart_gust_limit_ms');
-  final cSuspension = header.indexOf('max_suspension_hours');
-  double? number(List<String> cells, int i) =>
-      i < 0 || i >= cells.length || cells[i].isEmpty ? null : double.parse(cells[i]);
-  final out = <String, TaskSettings>{};
-  for (final line in lines.skip(1)) {
-    try {
-      final hours = number(line.cells, cSuspension);
-      out[line.cells[cTask]] = TaskSettings(
-        liftHeightM: number(line.cells, cHeight),
-        chartGustLimit: number(line.cells, cChart),
-        maxSuspension: hours == null ? null : Duration(minutes: (hours * 60).round()),
-      );
-    } on Object catch (e) {
-      throw FormatException('task settings CSV line ${line.number}: $e');
-    }
-  }
-  return out;
-}
-
 String _fingerprint(String text) {
   var hash = 0x811c9dc5;
   for (final unit in text.codeUnits) {
@@ -472,25 +359,21 @@ String _fingerprint(String text) {
   return hash.toRadixString(16).padLeft(8, '0');
 }
 
-/// Builds the rules from the three CSV texts, from the server or the app.
+/// Builds the rules from the CSV texts, from the server or the app.
+/// Only the organisers' thresholds decide; there are no extra checks.
 RuleSet buildRuleSet({
   required String thresholdsCsv,
   required String sitesCsv,
-  required String settingsCsv,
 }) {
   final parsed = parseThresholdsCsv(thresholdsCsv);
   final sites = parseSitesCsv(sitesCsv);
-  final settings = parseTaskSettingsCsv(settingsCsv);
   if (parsed.tasks.isEmpty) throw const FormatException('no tasks in thresholds CSV');
   if (sites.isEmpty) throw const FormatException('no sites in sites CSV');
   return RuleSet(
-    tasks: {
-      for (final e in parsed.tasks.entries)
-        e.key: settings[e.key] == null ? e.value : e.value.withSettings(settings[e.key]!),
-    },
+    tasks: parsed.tasks,
     sites: sites,
     notes: parsed.notes,
-    fingerprint: _fingerprint(thresholdsCsv + settingsCsv),
+    fingerprint: _fingerprint(thresholdsCsv),
   );
 }
 
@@ -498,5 +381,4 @@ RuleSet buildRuleSet({
 Future<RuleSet> loadRuleSet() async => buildRuleSet(
       thresholdsCsv: await rootBundle.loadString('assets/thresholds.csv'),
       sitesCsv: await rootBundle.loadString('assets/sites.csv'),
-      settingsCsv: await rootBundle.loadString('assets/task_settings.csv'),
     );

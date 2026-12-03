@@ -4,7 +4,6 @@
 // version (for example the Groq code in this folder, or an on-device model)
 // can replace it later without changing the screens.
 
-import 'dart:async';
 
 import 'package:flutter/services.dart';
 
@@ -154,24 +153,16 @@ abstract class HandsFreeConfirmation {
   void stop();
 }
 
-/// Holding a volume button for about one second confirms. Works on Android,
-/// where the app receives volume key events; elsewhere it does nothing.
-class VolumeButtonHold implements HandsFreeConfirmation {
+/// One press of volume up confirms (start the task, or "OK" to the alarm).
+/// Volume down still changes the volume. Works on Android, where the app
+/// receives volume key events; elsewhere it does nothing.
+class VolumeUpPress implements HandsFreeConfirmation {
   void Function()? _onConfirm;
-  Timer? _timer;
 
   bool _handle(KeyEvent event) {
-    final key = event.logicalKey;
-    if (key != LogicalKeyboardKey.audioVolumeUp && key != LogicalKeyboardKey.audioVolumeDown) {
-      return false;
-    }
-    if (event is KeyDownEvent) {
-      _timer?.cancel();
-      _timer = Timer(const Duration(seconds: 1), () => _onConfirm?.call());
-    } else if (event is KeyUpEvent) {
-      _timer?.cancel();
-    }
-    return true; // The volume does not change while the app listens.
+    if (event.logicalKey != LogicalKeyboardKey.audioVolumeUp) return false;
+    if (event is KeyDownEvent) _onConfirm?.call();
+    return true; // The volume does not go up while the app listens.
   }
 
   @override
@@ -183,7 +174,6 @@ class VolumeButtonHold implements HandsFreeConfirmation {
 
   @override
   void stop() {
-    _timer?.cancel();
     _onConfirm = null;
     HardwareKeyboard.instance.removeHandler(_handle);
   }

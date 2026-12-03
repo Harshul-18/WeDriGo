@@ -20,12 +20,19 @@ class WeDriGoApp extends StatefulWidget {
 
 class _WeDriGoAppState extends State<WeDriGoApp> {
   final Future<AppState> _loading = AppState.load();
+  AppState? _state;
+
+  @override
+  void dispose() {
+    _state?.dispose(); // stops the app's timer
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) => FutureBuilder<AppState>(
         future: _loading,
         builder: (context, snapshot) {
-          final state = snapshot.data;
+          final state = _state = snapshot.data;
           if (state == null) {
             return MaterialApp(
               debugShowCheckedModeBanner: false,

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/config.dart';
 import '../../core/format.dart';
 import '../../core/rules.dart';
 import '../../core/weather.dart';
@@ -14,19 +15,23 @@ import 'demo_panel.dart';
 import 'describe_sheet.dart';
 import 'profile_screen.dart';
 import 'result_screen.dart';
+import 'scenario_screens.dart';
+import 'week_planner_screens.dart';
 import 'week_screen.dart';
+import '../../core/i18n.dart';
 
 /// "Forecast updated at 06:10. Works offline." for the forecast in use.
 String forecastLine(ForecastSnapshot? s) {
-  if (s == null) return 'Works offline with saved forecasts.';
-  if (s.bundled) return 'Bundled demo forecast. Works offline.';
-  if (s.fromCache) return 'Offline copy, saved ${formatDayTime(s.fetchedAt)}. Works offline.';
-  return 'Forecast updated at ${formatClock(s.fetchedAt)}. Works offline.';
+  if (s == null) return t('Works offline with saved forecasts.');
+  if (s.bundled) return t("Bundled copy of the organisers' forecast. Works offline.");
+  if (s.fromCache) return t('Offline copy, saved {time}. Works offline.', {'time': formatDayTime(s.fetchedAt)});
+  return t('Forecast updated at {time}. Works offline.', {'time': formatClock(s.fetchedAt)});
 }
 
 /// "Needs 3 h of suitable weather".
-String needsText(TaskRule t) =>
-    t.window == null ? 'Needs the whole working period' : 'Needs ${formatDuration(t.window!)} of suitable weather';
+String needsText(TaskRule task) => task.window == null
+    ? t('Needs the whole working period')
+    : t('Needs {time} of suitable weather', {'time': formatDuration(task.window!)});
 
 /// The Plan tab for both roles.
 class PlanScreen extends StatefulWidget {
@@ -59,6 +64,14 @@ class _PlanScreenState extends State<PlanScreen> {
     }
   }
 
+  /// Picks one of the organisers' scenarios, fills the form and checks it.
+  Future<void> _openScenarios(AppState app) async {
+    final s = await showScenarioSheet(context, app.scenarios);
+    if (s == null || !mounted) return;
+    await app.applyScenario(s);
+    if (mounted) await _check(app);
+  }
+
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
@@ -75,9 +88,9 @@ class _PlanScreenState extends State<PlanScreen> {
                   _TopBar(),
                   LargeTitle('WeDriGo', onLongPress: () => showDemoPanel(context)),
                   const SizedBox(height: 4),
-                  const Padding(
-                    padding: EdgeInsets.fromLTRB(16, 8, 16, 8),
-                    child: Text('You are…', style: AppText.footnote),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                    child: Text(t('You are…'), style: AppText.footnote),
                   ),
                   SegmentedControl<Role>(
                     values: Role.values,
@@ -85,6 +98,17 @@ class _PlanScreenState extends State<PlanScreen> {
                     selected: app.role,
                     onChanged: app.setRole,
                   ),
+                  if (app.scenarios.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    InsetCard(children: [
+                      ListRow(
+                        title: 'Organiser scenarios',
+                        detail: t('{n} test cases from the challenge', {'n': app.scenarios.length}),
+                        chevron: true,
+                        onTap: () => _openScenarios(app),
+                      ),
+                    ]),
+                  ],
                   SectionHeader(
                     'Plan your task…',
                     trailing: TextLink('…or describe it', onTap: () => showDescribeSheet(context)),
@@ -97,7 +121,18 @@ class _PlanScreenState extends State<PlanScreen> {
               padding: const EdgeInsets.fromLTRB(AppSizes.page, 8, AppSizes.page, 8),
               child: Column(
                 children: [
-                  PillButton(manager ? 'Find best days' : 'Check', busy: _busy, onPressed: () => _check(app)),
+                  if (manager)
+                    Row(children: [
+                      Expanded(child: PillButton('Find best days', busy: _busy, onPressed: () => _check(app))),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: PillButton('Plan the week', style: PillStyle.tinted, onPressed: () {
+                          Navigator.of(context).push(MaterialPageRoute(builder: (_) => const WeekJobsScreen()));
+                        }),
+                      ),
+                    ])
+                  else
+                    PillButton('Check', busy: _busy, onPressed: () => _check(app)),
                   const SizedBox(height: 8),
                   Text(forecastLine(app.lastSnapshot), style: AppText.footnote),
                 ],
@@ -113,7 +148,9 @@ class _PlanScreenState extends State<PlanScreen> {
 /// Settings gear on the left, language menu on the right.
 class _TopBar extends StatelessWidget {
   @override
-  Widget build(BuildContext context) => Row(
+  Widget build(BuildContext context) {
+    final app = context.watch<AppState>();
+    return Row(
         children: [
           IconButton(
             tooltip: 'Settings',
@@ -124,38 +161,45 @@ class _TopBar extends StatelessWidget {
                 .push(MaterialPageRoute(builder: (_) => const ProfileScreen(firstLaunch: false))),
           ),
           const Spacer(),
+          // Language: the phone's by default, or one the user picks.
           PopupMenuButton<String>(
             color: AppColors.card,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            onSelected: app.setLanguage,
             itemBuilder: (_) => [
-              const PopupMenuItem(value: 'en', child: _LanguageItem('English', selected: true)),
-              for (final l in ['Deutsch', 'Español', 'Dansk'])
-                PopupMenuItem(enabled: false, child: _LanguageItem(l, note: 'Coming soon')),
+              PopupMenuItem(
+                value: 'phone',
+                child: _LanguageItem(
+                  '${t('Phone language')} (${appLanguages[AppState.phoneLanguage]})',
+                  selected: app.languageChoice == 'phone',
+                ),
+              ),
+              for (final e in appLanguages.entries)
+                PopupMenuItem(value: e.key, child: _LanguageItem(e.value, selected: app.languageChoice == e.key)),
             ],
             child: Row(
               children: [
                 const Icon(Icons.language, color: AppColors.accent, size: 22),
                 const SizedBox(width: 6),
-                Text('English', style: AppText.body.copyWith(color: AppColors.accent)),
+                Text(appLanguages[appLanguage]!, style: AppText.body.copyWith(color: AppColors.accent)),
               ],
             ),
           ),
         ],
       );
+  }
 }
 
 class _LanguageItem extends StatelessWidget {
   final String name;
   final bool selected;
-  final String? note;
 
-  const _LanguageItem(this.name, {this.selected = false, this.note});
+  const _LanguageItem(this.name, {this.selected = false});
 
   @override
   Widget build(BuildContext context) => Row(
         children: [
-          Expanded(child: Text(name, style: AppText.body.copyWith(color: note == null ? AppColors.text : AppColors.secondary))),
-          if (note != null) Text(note!, style: AppText.footnote),
+          Expanded(child: Text(name, style: AppText.body)),
           if (selected) const Icon(Icons.check, color: AppColors.accent, size: 20),
         ],
       );
@@ -209,8 +253,8 @@ class FormRow extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(title, style: AppText.body),
-                    if (detail != null) Text(detail!, style: AppText.caption),
+                    Text(t(title), style: AppText.body),
+                    if (detail != null) Text(t(detail!), style: AppText.caption),
                   ],
                 ),
               ),
@@ -240,7 +284,7 @@ class _TechnicianForm extends StatelessWidget {
               )),
           FormRow(
             'Start',
-            detail: 'Local time',
+            detail: 'UTC · ${formatLocal(siteTimeToUtc(f.day, f.startMinutes))}',
             trailing: Row(mainAxisSize: MainAxisSize.min, children: [
               PickerPill(formatRelativeDay(f.day, app.clock.today), onTap: () async {
                 final d = await pickDay(context, days: app.pickerDays(site), selected: f.day, today: app.clock.today);
@@ -248,7 +292,8 @@ class _TechnicianForm extends StatelessWidget {
               }),
               const SizedBox(width: 8),
               PickerPill(formatMinutes(f.startMinutes), onTap: () async {
-                final m = await pickTime(context, selected: f.startMinutes, title: 'Start');
+                final m = await pickTime(context,
+                    selected: f.startMinutes, title: 'Start', from: workStartMinutes, to: workEndMinutes);
                 if (m != null) app.update(() => f.startMinutes = m);
               }),
             ]),
@@ -264,7 +309,7 @@ class _TechnicianForm extends StatelessWidget {
               onTap: () => app.update(() => f.taskId = t.id),
             ),
         ]),
-        const SectionFooter('The check covers the next 24 hours from your start time.'),
+        const SectionFooter('The check covers your working day, 08:00–17:00 UTC.'),
       ],
     );
   }
@@ -309,26 +354,11 @@ class _ManagerForm extends StatelessWidget {
             'Look ahead',
             trailing: SegmentedControl<int>(
               compact: true,
-              values: const [1, 3, 7],
-              label: (d) => d == 1 ? '1 day' : '$d days',
+              values: lookAheadOptions,
+              label: (d) => d == 1 ? '1 day' : t('{n} days', {'n': d}),
               selected: f.lookAheadDays,
               onChanged: (d) => app.update(() => f.lookAheadDays = d),
             ),
-          ),
-          FormRow(
-            'Working hours',
-            detail: 'Local time',
-            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-              PickerPill(formatMinutes(f.workStartMinutes), onTap: () async {
-                final m = await pickTime(context, selected: f.workStartMinutes, title: 'Work starts');
-                if (m != null) app.update(() => f.workStartMinutes = m);
-              }),
-              const Padding(padding: EdgeInsets.symmetric(horizontal: 6), child: Text('–', style: AppText.body)),
-              PickerPill(formatMinutes(f.workEndMinutes), onTap: () async {
-                final m = await pickTime(context, selected: f.workEndMinutes, title: 'Work ends');
-                if (m != null) app.update(() => f.workEndMinutes = m);
-              }),
-            ]),
           ),
         ]),
         if (app.siteTasks.isNotEmpty) ...[
@@ -337,6 +367,7 @@ class _ManagerForm extends StatelessWidget {
         ],
         const SectionHeader('Technician tasks'),
         taskCard(app.technicianTasks),
+        const SectionFooter('Working hours $workingHoursText'),
       ],
     );
   }

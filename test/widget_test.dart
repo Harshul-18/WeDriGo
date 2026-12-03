@@ -10,7 +10,6 @@ import 'package:wedrigo/core/explain.dart';
 import 'package:wedrigo/main.dart';
 import 'package:wedrigo/core/rules.dart';
 import 'package:wedrigo/core/weather.dart';
-import 'package:wedrigo/widgets/assessment_view.dart';
 
 const site = Site(id: 'test', label: 'Test', lat: 52.27, lon: 8.444);
 
@@ -273,7 +272,7 @@ b,B,52.5,9.0,,
     test('a later slot on the asked day is given with its time', () {
       final text = whatIfAnswer('What about Friday?', a, outlook)!;
       expect(text, startsWith('Not at 08:00 UTC'));
-      expect(text, contains('11:00–12:00 UTC'));
+      expect(text, contains('11:00 – 12:00 UTC'));
     });
 
     test('the last named day is the target, and dates work', () {
@@ -308,59 +307,24 @@ b,B,52.5,9.0,,
     expect(keepsFacts('Delay: start 10:20 UTC.', 'Go: Start 10:20 UTC.'), isFalse);
   });
 
-  testWidgets('result view renders a Go with caution and climb-down', (tester) async {
-    final a = assess(gusts([5, 11.5, ...List.filled(30, 5), 15, 5]));
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: SingleChildScrollView(
-            child: AssessmentView(
-              assessment: a,
-              snapshot: ForecastSnapshot(
-                siteId: site.id,
-                from: day,
-                to: day.add(const Duration(days: 1)),
-                fetchedAt: day,
-                rows: const [],
-              ),
-              climbDown: const Duration(minutes: 20),
-              explanation: AiText(templateExplanation(a), AiSource.rules),
-              explaining: false,
-            ),
-          ),
-        ),
-      ),
-    );
-    expect(tester.takeException(), isNull);
-    expect(find.text('GO'), findsOneWidget);
-    expect(find.text('CAUTION · TIGHT MARGIN'), findsOneWidget);
-    expect(find.textContaining('Start climb-down by 13:00 UTC'), findsOneWidget);
-  });
-
-  testWidgets('app opens on the task check', (tester) async {
+  testWidgets('first start: profile, then the task check with three tabs', (tester) async {
     SharedPreferences.setMockInitialValues({});
-    tester.view.physicalSize = const Size(1200, 3000);
+    tester.view.physicalSize = const Size(1200, 4000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(const WeDriGoApp());
+    await tester.runAsync(() => Future<void>.delayed(const Duration(seconds: 1)));
+    await tester.pumpAndSettle();
+    expect(find.text('Welcome to WeDriGo'), findsOneWidget);
+
+    await tester.tap(find.text('Continue'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
     await tester.pumpAndSettle();
     expect(find.text('WeDriGo'), findsOneWidget);
     expect(find.text('Check'), findsOneWidget);
-    expect(find.text('Day plan'), findsOneWidget);
-    expect(find.text('Next 24 h'), findsOneWidget);
-
-    await tester.tap(find.text('Site manager').first);
-    await tester.pumpAndSettle();
-    expect(find.text('Next 7 days'), findsOneWidget);
-    expect(find.textContaining('Site access'), findsWidgets);
-
-    await tester.tap(find.text('Describe it'));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('describe-field')), findsOneWidget);
-    expect(find.text('Fill the form'), findsOneWidget);
-    expect(find.text('Check'), findsNothing); // the form and its button are hidden
-    await tester.tap(find.text('Form'));
-    await tester.pumpAndSettle();
-    expect(find.text('Next 7 days'), findsOneWidget);
+    expect(find.text('Technician'), findsOneWidget);
+    expect(find.text('Manager'), findsOneWidget);
+    expect(find.text('Assistant'), findsOneWidget); // the new tab
+    await tester.pumpWidget(const SizedBox()); // closes the app and its timer
   });
 }

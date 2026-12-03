@@ -1,4 +1,3 @@
-import 'format.dart';
 import 'rules.dart';
 import 'weather.dart';
 
@@ -45,13 +44,12 @@ class StepCheck {
   bool get ok => breaches.isEmpty;
 }
 
-/// Checks every limit of [task] in one step. [alpha] below 1 tightens wind
-/// limits for forecasts further ahead.
-StepCheck checkStep(WeatherRow row, TaskRule task, {double alpha = 1}) {
+/// Checks every limit of [task] in one step.
+StepCheck checkStep(WeatherRow row, TaskRule task) {
   final breaches = <LimitBreach>[];
   for (final limit in task.limits) {
     final value = limit.valueIn(row.values);
-    if (value == null || !limit.isSatisfied(value, alpha: alpha)) {
+    if (value == null || !limit.isSatisfied(value)) {
       breaches.add(LimitBreach(limit, value));
     }
   }
@@ -158,14 +156,8 @@ class Assessment {
   final List<StepCheck> checks;
 
   /// Time to get down after the work, included in the window the task needs.
+  /// Always zero in the decision the app uses ([checkTask]).
   final Duration descent;
-
-  /// The verdict from the organisers' thresholds alone, when WeDriGo's
-  /// extra checks were applied. Null when they were not.
-  final Decision? organiserDecision;
-
-  /// What made the verdict stricter than [organiserDecision].
-  final List<String> tightenedBy;
 
   const Assessment({
     required this.decision,
@@ -181,16 +173,10 @@ class Assessment {
     required this.margins,
     required this.checks,
     this.descent = Duration.zero,
-    this.organiserDecision,
-    this.tightenedBy = const [],
   });
 
   /// Work plus descent: the continuous window the task needs.
   Duration get needed => required + descent;
-
-  /// True when WeDriGo's checks gave a stricter verdict than the organisers'.
-  bool get tightened =>
-      organiserDecision != null && decision.stricterThan(organiserDecision!);
 
   /// Time to be back on the ground: when conditions break, or the end of
   /// work plus descent when they hold.
@@ -208,12 +194,6 @@ class Assessment {
     final window = suitableWindow;
     if (window == null || windowEndBreach == null) return null;
     return window.end.subtract(needed);
-  }
-
-  /// Rope suspension needed against the task's cap, or null without a cap.
-  ({Duration used, Duration cap})? get suspension {
-    final cap = task.settings.maxSuspension;
-    return cap == null ? null : (used: needed, cap: cap);
   }
 
   List<LimitMargin> get tightMargins => [for (final m in margins) if (m.isTight) m];
@@ -311,71 +291,10 @@ Assessment assessTask({
   );
 }
 
-/// WeDriGo's verdict: the organisers' rule plus checks that can only make
-/// it stricter (gust at hook height, time to get down). The organisers'
-/// verdict and the reason for any difference are kept on the result.
-Assessment assessWithSafety({
-  required List<WeatherRow> rows,
-  required TaskRule task,
-  required Site site,
-  required DateTime plannedStart,
-  required Duration required,
-  required DateTime periodEnd,
-  Duration descent = Duration.zero,
-}) {
-  Assessment run(TaskRule t, Duration d) => assessTask(
-        rows: rows,
-        task: t,
-        site: site,
-        plannedStart: plannedStart,
-        required: required,
-        periodEnd: periodEnd,
-        descent: d,
-      );
-  final full = run(task, descent);
-  final organiser = run(task.organiserRule, Duration.zero).decision;
-  final reasons = <String>[];
-  if (full.decision.stricterThan(organiser)) {
-    if (task.hasExtraChecks && run(task, Duration.zero).decision.stricterThan(organiser)) {
-      final gust = task.limits.firstWhere((l) => l.extra);
-      reasons.add('${gust.label.toLowerCase()} ${gust.limitText}');
-    }
-    if (descent > Duration.zero &&
-        run(task.organiserRule, descent).decision.stricterThan(organiser)) {
-      reasons.add('${formatDuration(descent)} to get down');
-    }
-    if (reasons.isEmpty) {
-      // Only the two checks together tighten it: name both.
-      if (task.hasExtraChecks) {
-        final gust = task.limits.firstWhere((l) => l.extra);
-        reasons.add('${gust.label.toLowerCase()} ${gust.limitText}');
-      }
-      if (descent > Duration.zero) reasons.add('${formatDuration(descent)} to get down');
-    }
-  }
-  return Assessment(
-    decision: full.decision,
-    task: full.task,
-    site: full.site,
-    plannedStart: full.plannedStart,
-    required: full.required,
-    periodEnd: full.periodEnd,
-    workSlot: full.workSlot,
-    suitableWindow: full.suitableWindow,
-    plannedBreach: full.plannedBreach,
-    windowEndBreach: full.windowEndBreach,
-    margins: full.margins,
-    checks: full.checks,
-    descent: descent,
-    organiserDecision: organiser,
-    tightenedBy: reasons,
-  );
-}
-
 /// Times (epoch ms) of the steps where every limit of [task] holds.
-Set<int> suitableStepTimes(List<WeatherRow> rows, TaskRule task, {double alpha = 1}) => {
+Set<int> suitableStepTimes(List<WeatherRow> rows, TaskRule task) => {
       for (final r in rows)
-        if (checkStep(r, task, alpha: alpha).ok) r.time.millisecondsSinceEpoch,
+        if (checkStep(r, task).ok) r.time.millisecondsSinceEpoch,
     };
 
 /// Earliest continuous slot of [required] in [from, to] that avoids [busy].
@@ -485,29 +404,10 @@ class DayOutlook {
   /// True for a day outside the assessed days, so nothing is known about it.
   final bool outside;
 
-  /// Margin applied to wind limits for this day (1 = none).
-  final double alpha;
-
-  /// True when the day passes the limits but not with the lead-time margin:
-  /// a Tentative Go, to re-check at the next forecast run.
-  final bool tentative;
-
-  const DayOutlook(
-    this.day,
-    this.plannedStart,
-    this.earliest, {
-    this.outside = false,
-    this.alpha = 1,
-    this.tentative = false,
-  });
+  const DayOutlook(this.day, this.plannedStart, this.earliest, {this.outside = false});
 
   bool get plannedTimeSuitable => earliest != null && earliest!.start == plannedStart;
 }
-
-/// Lead-time margin for the manager's 7-day view, inspired by the DNV
-/// alpha factor: day 1 none, days 2–3 wind limits × 0.9, days 4–7 × 0.8.
-/// Illustrative values, set per site in a deployment.
-double managerAlpha(int dayIndex) => dayIndex == 0 ? 1 : (dayIndex <= 2 ? 0.9 : 0.8);
 
 /// For each day, the earliest slot of [required] between the two offsets
 /// from midnight UTC.
@@ -519,25 +419,15 @@ List<DayOutlook> dayOutlook({
   required Duration startOffset,
   required Duration endOffset,
   required Duration required,
-  double Function(int dayIndex)? alphaForDay,
 }) {
   final ok = suitableStepTimes(rows, task);
-  final strictByAlpha = <double, Set<int>>{};
   final outlook = <DayOutlook>[];
   for (var d = 0; d < days; d++) {
     final day = firstDay.add(Duration(days: d));
     final start = alignToStep(day.add(startOffset));
     final end = day.add(endOffset);
     final earliest = earliestSlot(okTimes: ok, from: start, to: end, required: required);
-    final alpha = alphaForDay?.call(d) ?? 1;
-    var tentative = false;
-    if (alpha < 1 && earliest != null) {
-      final strictOk =
-          strictByAlpha.putIfAbsent(alpha, () => suitableStepTimes(rows, task, alpha: alpha));
-      final strict = earliestSlot(okTimes: strictOk, from: start, to: end, required: required);
-      tentative = strict == null || strict.start != earliest.start;
-    }
-    outlook.add(DayOutlook(day, start, earliest, alpha: alpha, tentative: tentative));
+    outlook.add(DayOutlook(day, start, earliest));
   }
   return outlook;
 }
@@ -546,9 +436,7 @@ List<DayOutlook> dayOutlook({
 // The decision the app uses.
 //
 // Only the organisers' limits from assets/thresholds.csv decide Go, Delay or
-// No-Go. WeDriGo's stricter checks above (time to get down added to the
-// window, gust at hook height) are kept in the code but not used here. The
-// time to get down only sets the climb-down alarm.
+// No-Go. The time to get down only sets the climb-down alarm.
 // ---------------------------------------------------------------------------
 
 /// Go, Delay or No-Go under the organisers' rule:
@@ -566,7 +454,7 @@ Assessment checkTask({
 }) =>
     assessTask(
       rows: rows,
-      task: task.organiserRule,
+      task: task,
       site: site,
       plannedStart: plannedStart,
       required: required,
@@ -585,4 +473,38 @@ extension AssessmentTimes on Assessment {
     }
     return longest;
   }
+}
+
+/// Forecast-drift warning for a Go (an idea from Jannis).
+///
+/// Forecasts further ahead can shift by hours, so a limit that breaks
+/// shortly before or after the work could move onto it. This finds the
+/// broken step closest to [work], looking [site.warnAround] either side and
+/// only at forecast points at least [site.warnAfter] after [now] (nearer
+/// forecasts are trusted). Information only: it never changes the decision.
+StepCheck? nearbyBreach({
+  required List<WeatherRow> rows,
+  required TaskRule task,
+  required Site site,
+  required TimeSlot work,
+  required DateTime now,
+}) {
+  final from = work.start.subtract(site.warnAround);
+  final to = work.end.add(site.warnAround);
+  final trustedUntil = now.add(site.warnAfter);
+  StepCheck? closest;
+  Duration? closestGap;
+  for (final row in rows) {
+    final t = row.time;
+    if (t.isBefore(from) || t.isAfter(to) || t.isBefore(trustedUntil)) continue;
+    if (!t.isBefore(work.start) && t.isBefore(work.end)) continue; // inside the work: already checked
+    final step = checkStep(row, task);
+    if (step.ok) continue;
+    final gap = t.isBefore(work.start) ? work.start.difference(t) : t.difference(work.end);
+    if (closestGap == null || gap < closestGap) {
+      closest = step;
+      closestGap = gap;
+    }
+  }
+  return closest;
 }

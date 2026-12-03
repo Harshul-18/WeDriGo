@@ -21,7 +21,6 @@ const MAX_BODY_BYTES = 16 * 1024;
 const CONFIG_KEYS = {
   thresholdsCsv: 'thresholds.csv',
   sitesCsv: 'sites.csv',
-  taskSettingsCsv: 'task_settings.csv',
   weatherEndpoint: 'weather_endpoint',
 };
 
@@ -56,7 +55,7 @@ async function config(env) {
     if (value == null) return reply(500, { error: `KV key "${key}" is missing` });
     out[field] = field === 'weatherEndpoint' ? value.trim() : value;
   }
-  out.version = await shortHash(out.thresholdsCsv + out.sitesCsv + out.taskSettingsCsv + out.weatherEndpoint);
+  out.version = await shortHash(out.thresholdsCsv + out.sitesCsv + out.weatherEndpoint);
   // Phones re-check at most every 5 minutes; edits show up within that time.
   return reply(200, out, { 'Cache-Control': 'private, max-age=300' });
 }

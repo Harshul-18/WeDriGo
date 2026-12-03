@@ -41,6 +41,13 @@ dependencies:
   timezone: ^0.11.2
   flutter_local_notifications: ^23.0.4
   url_launcher: ^6.3.3
+  flutter_gemma: ^1.11.4
+  flutter_gemma_speech: ^0.5.3
+  flutter_tts: ^4.2.5
+  record: ^7.2.0
+  flutter_gemma_litertlm: ^1.8.6
+  camera: ^0.12.2
+  image_picker: ^1.2.4
 
 dev_dependencies:
   flutter_test:
@@ -67,7 +74,8 @@ flutter:
   assets:
     - assets/thresholds.csv
     - assets/sites.csv
-    - assets/task_settings.csv
+    - assets/scenarios.csv
+    - assets/crews.csv
     - assets/demo_forecast.json
 
   fonts:

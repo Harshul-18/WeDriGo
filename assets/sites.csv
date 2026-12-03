@@ -1,8 +1,6 @@
-# Sites. Replace with the organizers' locations on 3 December. The first row is the default site.
-# first_day and last_day (UTC dates) limit the date pickers to the days the forecast covers.
-# demo_day is the "today" of the demo clock (the forecast is a fixed historical dataset). Leave any of them empty.
-# Hardegsen has no data in the sandbox API yet; use Osnabrück to test before the organizers' data arrives.
+# Organisers' locations (HackSTEM challenge details). Days are UTC. demo_day is the first attempt at that site.
 id,label,lat,lon,first_day,last_day,demo_day
-hardegsen,Hardegsen,51.65,9.83,,,
-osnabrueck,Osnabrück,52.27,8.444,2025-01-01,2025-12-31,2025-01-02
-site_b,Test site B (52.50 N 9.00 E),52.50,9.00,2025-01-01,2025-12-31,
+suderdeich,Suderdeich,54.2,8.9,2025-01-02,2025-12-25,2025-01-02
+schonwohld,Schonwohld,54.3,10.0,2025-01-10,2025-10-13,2025-01-10
+natenstedt,Natenstedt,52.8,8.5,2025-04-01,2025-06-29,2025-04-01
+leiferde,Leiferde,52.2,10.5,2025-01-09,2025-03-28,2025-01-09

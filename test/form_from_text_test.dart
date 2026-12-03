@@ -13,7 +13,6 @@ void main() {
   final rules = buildRuleSet(
     thresholdsCsv: File('assets/thresholds.csv').readAsStringSync(),
     sitesCsv: File('assets/sites.csv').readAsStringSync(),
-    settingsCsv: File('assets/task_settings.csv').readAsStringSync(),
   );
 
   test('prompt lists every site and task, a calendar and examples', () {
@@ -27,13 +26,13 @@ void main() {
 
   test('a full reply fills the form, and the task sets the role', () {
     final d = parseFormReply(
-      'Here you go:\n```json\n{"role":"technician","site":"osnabrueck","task":"crane_operation",'
+      'Here you go:\n```json\n{"role":"technician","site":"suderdeich","task":"crane_operation",'
       '"date":"2025-01-02","start":"7:30","end":"16:00","period_hours":72,'
       '"climb_down_minutes":15,"unclear":[]}\n```',
       rules,
     );
     expect(d.role, Role.manager); // crane_operation is a manager task
-    expect(d.siteId, 'osnabrueck');
+    expect(d.siteId, 'suderdeich');
     expect(d.taskId, 'crane_operation');
     expect(d.date, DateTime.utc(2025, 1, 2));
     expect(d.start, const TimeOfDay(hour: 7, minute: 30));
@@ -68,7 +67,7 @@ void main() {
   });
 
   test('a date outside the site data is left out', () {
-    final d = parseFormReply('{"site":"osnabrueck","date":"2031-05-05"}', rules);
+    final d = parseFormReply('{"site":"suderdeich","date":"2031-05-05"}', rules);
     expect(d.date, isNull);
     expect(d.notes.single, contains('outside the forecast data'));
   });
@@ -87,7 +86,7 @@ void main() {
             {
               'message': {
                 'content':
-                    '{"role":"technician","site":"osnabrueck",'
+                    '{"role":"technician","site":"suderdeich",'
                     '"task":"blade_delamination_repair","date":"2025-01-02","start":"07:30",'
                     '"end":null,"period_hours":null,"climb_down_minutes":10,"unclear":[]}',
               },
@@ -98,7 +97,7 @@ void main() {
       );
     });
     final d = await formFromText(
-      'Blattreparatur in Osnabrück morgen ab 7:30, 10 Minuten zum Abstieg',
+      'Blattreparatur in Suderdeich morgen ab 7:30, 10 Minuten zum Abstieg',
       rules: rules,
       today: DateTime.utc(2025, 1, 1),
       client: client,

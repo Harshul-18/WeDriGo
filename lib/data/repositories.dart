@@ -19,6 +19,10 @@ class Profile {
   final String phone;
   final String supervisorPhone;
 
+  /// Names the user typed in: their site manager, and the lead of each crew.
+  final String managerName;
+  final Map<String, String> crewLeads;
+
   /// Time to get down. Sets the climb-down alarm; never changes a decision.
   final int descentMinutes;
 
@@ -28,6 +32,8 @@ class Profile {
     required this.phone,
     required this.supervisorPhone,
     required this.descentMinutes,
+    this.managerName = 'Anna Becker',
+    this.crewLeads = const {'Crew 1': 'Jonas Weber', 'Crew 2': 'Alex', 'Crew 3': 'Lena Fischer'},
   });
 
   /// Demo values, shown on the first-launch screen.
@@ -47,6 +53,8 @@ class Profile {
         'phone': phone,
         'supervisorPhone': supervisorPhone,
         'descentMinutes': descentMinutes,
+        'managerName': managerName,
+        'crewLeads': crewLeads,
       };
 
   factory Profile.fromJson(Map<String, dynamic> j) => Profile(
@@ -55,6 +63,9 @@ class Profile {
         phone: j['phone'] as String,
         supervisorPhone: j['supervisorPhone'] as String,
         descentMinutes: j['descentMinutes'] as int,
+        // Profiles saved before names existed get the demo names.
+        managerName: j['managerName'] as String? ?? Profile.demo.managerName,
+        crewLeads: (j['crewLeads'] as Map?)?.cast<String, String>() ?? Profile.demo.crewLeads,
       );
 }
 

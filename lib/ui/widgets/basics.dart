@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
+import '../../core/i18n.dart';
 
 /// A white rounded card. Children are separated by inset lines.
 class InsetCard extends StatelessWidget {
@@ -87,17 +88,17 @@ class ListRow extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(title, style: titleStyle ?? AppText.body),
+                        Text(t(title), style: titleStyle ?? AppText.body),
                         if (detail != null) ...[
                           const SizedBox(height: 2),
-                          Text(detail!, style: AppText.subhead),
+                          Text(t(detail!), style: AppText.subhead),
                         ],
                       ],
                     ),
                   ),
                   if (value != null) ...[
                     const SizedBox(width: 8),
-                    Text(value!, style: AppText.body.copyWith(color: AppColors.secondary)),
+                    Text(t(value!), style: AppText.body.copyWith(color: AppColors.secondary)),
                   ],
                   if (trailing != null) ...[const SizedBox(width: 8), trailing!],
                   if (checked) const Icon(Icons.check, color: AppColors.accent, size: 24),
@@ -128,7 +129,7 @@ class SectionHeader extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
         child: Row(
           children: [
-            Expanded(child: Text(text, style: AppText.footnote)),
+            Expanded(child: Text(t(text), style: AppText.footnote)),
             if (trailing != null) trailing!,
           ],
         ),
@@ -144,7 +145,7 @@ class SectionFooter extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-        child: Text(text, style: AppText.footnote),
+        child: Text(t(text), style: AppText.footnote),
       );
 }
 
@@ -183,10 +184,10 @@ class StatusCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(title, style: AppText.headline),
+                  Text(t(title), style: AppText.headline),
                   if (detail != null) ...[
                     const SizedBox(height: 2),
-                    Text(detail!, style: AppText.subhead),
+                    Text(t(detail!), style: AppText.subhead),
                   ],
                 ],
               ),
@@ -210,7 +211,7 @@ class LargeTitle extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            GestureDetector(onLongPress: onLongPress, child: Text(title, style: AppText.largeTitle)),
+            GestureDetector(onLongPress: onLongPress, child: Text(t(title), style: AppText.largeTitle)),
             if (subtitle != null) ...[
               const SizedBox(height: 2),
               Text(subtitle!, style: AppText.subhead),
@@ -238,7 +239,7 @@ class BackLink extends StatelessWidget {
             children: [
               Icon(Icons.arrow_back_ios_new, size: 18, color: color),
               const SizedBox(width: 4),
-              Text(label, style: AppText.body.copyWith(color: color)),
+              Text(t(label), style: AppText.body.copyWith(color: color)),
             ],
           ),
         ),
@@ -249,7 +250,7 @@ class BackLink extends StatelessWidget {
 void showToast(BuildContext context, String message) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(message)));
+    ..showSnackBar(SnackBar(content: Text(t(message))));
 }
 
 /// A simple message dialog in the app's style.
@@ -258,8 +259,8 @@ Future<void> showMessage(BuildContext context, String title, String message) => 
       builder: (context) => AlertDialog(
         backgroundColor: AppColors.card,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppSizes.cardRadius)),
-        title: Text(title, style: AppText.headline),
-        content: Text(message, style: AppText.body),
+        title: Text(t(title), style: AppText.headline),
+        content: Text(t(message), style: AppText.body),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
@@ -273,11 +274,11 @@ Future<void> showMessage(BuildContext context, String title, String message) => 
 String describeCheckError(Object e) {
   final text = e.toString();
   if (text.contains('No data signal')) {
-    return 'No data signal, and no saved forecast covers this time. '
-        'Save forecasts while online, or pick a day in the bundled demo data.';
+    return t('No data signal, and no saved forecast covers this time. '
+        'Save forecasts while online, or pick a day in the bundled demo data.');
   }
   if (text.contains('no data') || text.contains('returned no data') || text.contains('has no data')) {
     return text;
   }
-  return 'Could not reach the forecast service, and no saved forecast covers this time.';
+  return t('Could not reach the forecast service, and no saved forecast covers this time.');
 }

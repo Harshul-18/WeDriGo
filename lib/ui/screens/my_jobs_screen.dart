@@ -10,6 +10,7 @@ import '../widgets/basics.dart';
 import '../widgets/buttons.dart';
 import 'plan_screen.dart' show needsText;
 import 'result_screen.dart';
+import '../../core/i18n.dart';
 
 /// The technician's jobs: new ones from the manager, upcoming, done.
 class MyJobsScreen extends StatefulWidget {
@@ -36,7 +37,7 @@ class _MyJobsScreenState extends State<MyJobsScreen> {
   }
 
   String _dayText(DateTime day, DateTime today) =>
-      day == today ? 'Today' : (day.difference(today).inDays == 1 ? 'Tomorrow' : formatDateLong(day));
+      day == today ? t('Today') : (day.difference(today).inDays == 1 ? t('Tomorrow') : formatDateLong(day));
 
   @override
   Widget build(BuildContext context) {
@@ -58,7 +59,7 @@ class _MyJobsScreenState extends State<MyJobsScreen> {
             LargeTitle('My jobs', subtitle: '${app.profile?.crew ?? ''}, $site', onLongPress: () => showDemoPanel(context)),
             if (jobs.isEmpty && ownDone.isEmpty) ...[
               const SizedBox(height: 24),
-              const Text('No jobs yet. Jobs your site manager assigns to your crew appear here.',
+              Text(t('No jobs yet. Jobs your site manager assigns to your crew appear here.'),
                   style: AppText.subhead),
             ],
             if (newJobs.isNotEmpty) ...[
@@ -76,9 +77,9 @@ class _MyJobsScreenState extends State<MyJobsScreen> {
                     leading: const StatusDot(AppColors.accent),
                     title: j.taskLabel,
                     titleStyle: AppText.headline,
-                    detail: '${_dayText(siteDay(j.start), today)}, from ${formatClock(j.start)}'
-                        '${j.simulated ? ' · simulated' : ''}',
-                    trailing: Text('Planned', style: AppText.headline.copyWith(color: AppColors.accent)),
+                    detail: t('{day}, from {time}', {'day': _dayText(siteDay(j.start), today), 'time': formatClock(j.start)}) +
+                        (j.simulated ? t(' · simulated') : ''),
+                    trailing: Text(t('Planned'), style: AppText.headline.copyWith(color: AppColors.accent)),
                     chevron: true,
                     onTap: () => _check(app, j),
                   ),
@@ -92,17 +93,17 @@ class _MyJobsScreenState extends State<MyJobsScreen> {
                     leading: const StatusDot(AppColors.go),
                     title: c.taskLabel,
                     titleStyle: AppText.headline,
-                    detail: '${_dayText(siteDay(c.checkedOutAt!), today)}, down safely at ${formatClock(c.checkedOutAt!)}',
-                    trailing: Text('Done', style: AppText.headline.copyWith(color: AppColors.grey)),
+                    detail: t('{day}, down safely at {time}', {'day': _dayText(siteDay(c.checkedOutAt!), today), 'time': formatClock(c.checkedOutAt!)}),
+                    trailing: Text(t('Done'), style: AppText.headline.copyWith(color: AppColors.grey)),
                   ),
                 for (final j in done)
                   ListRow(
                     leading: const StatusDot(AppColors.go),
                     title: j.taskLabel,
                     titleStyle: AppText.headline,
-                    detail: '${_dayText(siteDay(j.doneAt ?? j.end), today)}, down safely at '
-                        '${formatClock(j.doneAt ?? j.end)}${j.simulated ? ' · simulated' : ''}',
-                    trailing: Text('Done', style: AppText.headline.copyWith(color: AppColors.grey)),
+                    detail: t('{day}, down safely at {time}', {'day': _dayText(siteDay(j.doneAt ?? j.end), today), 'time': formatClock(j.doneAt ?? j.end)}) +
+                        (j.simulated ? t(' · simulated') : ''),
+                    trailing: Text(t('Done'), style: AppText.headline.copyWith(color: AppColors.grey)),
                   ),
               ]),
             ],
@@ -136,13 +137,13 @@ class _NewJobCard extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
               decoration: BoxDecoration(color: AppColors.accent, borderRadius: BorderRadius.circular(6)),
-              child: const Text('New',
+              child: Text(t('New'),
                   style: TextStyle(fontFamily: 'Inter', fontSize: 13, fontWeight: FontWeight.w600, color: Colors.white)),
             ),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
-                'From ${job.from}, ${formatClock(job.assignedAt)}${job.simulated ? ' · simulated' : ''}',
+                t('From {name}, {time}', {'name': job.from, 'time': formatClock(job.assignedAt)}) + (job.simulated ? t(' · simulated') : ''),
                 style: AppText.footnote,
               ),
             ),
@@ -150,7 +151,7 @@ class _NewJobCard extends StatelessWidget {
           const SizedBox(height: 8),
           Text(job.taskLabel, style: AppText.title2),
           const SizedBox(height: 4),
-          Text('$day, ${formatClock(job.start)} to ${formatClock(job.end)}', style: AppText.body),
+          Text(t('{day}, {start} to {end}', {'day': day, 'start': formatClock(job.start), 'end': formatClock(job.end)}), style: AppText.body),
           const SizedBox(height: 2),
           Text(task == null ? '' : needsText(task), style: AppText.subhead),
           const SizedBox(height: 14),

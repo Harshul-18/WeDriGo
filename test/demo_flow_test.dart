@@ -2,53 +2,64 @@
 // preferences, which cannot be shared between two widget tests that both
 // start the app.
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:wedrigo/main.dart';
+import 'package:wedrigo/state/app_state.dart';
 
 void main() {
-  testWidgets('offline demo: check, start task, forecast update by SMS', (tester) async {
+  testWidgets('offline demo: check, start task, forecast update by push', (tester) async {
     SharedPreferences.setMockInitialValues({});
+    // No microphone or speaker on the test machine: these phone plugins do nothing.
+    for (final name in ['com.llfbandit.record/messages', 'flutter_tts']) {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(MethodChannel(name), (call) async => null);
+    }
     tester.view.physicalSize = const Size(1200, 4000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(const WeDriGoApp());
+    await tester.runAsync(() => Future<void>.delayed(const Duration(seconds: 1)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Continue')); // first start: the profile screen
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
     await tester.pumpAndSettle();
 
     // No network in tests: the check must fall back to the bundled demo copy.
     await tester.runAsync(() async {
+      await tester.tap(find.text('Tower/nacelle inspection'));
+      await tester.pump();
       await tester.tap(find.text('Check'));
       await Future<void>.delayed(const Duration(seconds: 2));
     });
     await tester.pumpAndSettle();
-    expect(find.textContaining('Bundled demo copy'), findsOneWidget);
+    expect(find.textContaining('Bundled'), findsOneWidget);
 
     final start = find.textContaining('Start task at');
-    // 1 Jan 2025 at Osnabrück is a Delay with a later slot to start.
+    // Tower inspection at Suderdeich tomorrow (Fri 3 Jan) is a Delay from 08:40.
     expect(start, findsOneWidget);
     await tester.runAsync(() async {
       await tester.tap(start);
       await Future<void>.delayed(const Duration(milliseconds: 300));
     });
     await tester.pumpAndSettle();
-    expect(find.textContaining('On the job'), findsOneWidget);
+    expect(find.textContaining('Task started'), findsOneWidget);
+    expect(find.text('Undo (10 s)'), findsOneWidget);
 
-    await tester.tap(find.text('Crews'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Technician phone has data'));
-    await tester.pumpAndSettle();
+    // What the demo panel's "Simulate forecast run" does: a storm 40 min
+    // from now. The phone has data, so the crew gets a push.
+    final app = Provider.of<AppState>(tester.element(find.text('Plan').first), listen: false);
+    expect(app.room.active, hasLength(1));
     await tester.runAsync(() async {
-      await tester.tap(find.text('Simulate new forecast run'));
-      await Future<void>.delayed(const Duration(milliseconds: 500));
+      await app.simulateForecastRun();
     });
     await tester.pumpAndSettle();
-    expect(find.textContaining('Forecast run 2 (simulated)'), findsOneWidget);
-    await tester.runAsync(() async {
-      await tester.tap(find.text('+30 min'));
-      await Future<void>.delayed(const Duration(milliseconds: 300));
-    });
-    await tester.pumpAndSettle();
-    expect(find.textContaining('To Crew B lead'), findsWidgets);
+    expect(app.room.events.any((e) => e.text.contains('Forecast run 2 (simulated)')), isTrue);
+    expect(app.room.pushCount, greaterThan(0));
+
+    await tester.pumpWidget(const SizedBox()); // closes the app and its timer
   });
 }

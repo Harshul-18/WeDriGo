@@ -31,7 +31,7 @@ class TimelineBar extends StatelessWidget {
 
   Color _colour(WeatherRow? row) {
     if (row == null) return AppColors.fill;
-    final rule = task.organiserRule;
+    final rule = task;
     if (!checkStep(row, rule).ok) return AppColors.noGo;
     for (final limit in rule.limits) {
       final v = limit.valueIn(row.values);
@@ -97,8 +97,8 @@ class TimelineBar extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(startLabel ?? formatClock(from), style: AppText.caption),
-            for (var i = 1; i < 4; i++) Text(formatClock(from.add(quarter * i)), style: AppText.caption),
+            Text(startLabel ?? formatClockShort(from), style: AppText.caption),
+            for (var i = 1; i < 4; i++) Text(formatClockShort(from.add(quarter * i)), style: AppText.caption),
             Text('+${to.difference(from).inHours} h', style: AppText.caption),
           ],
         ),

@@ -17,6 +17,7 @@ import '../core/rules.dart';
 import '../core/weather.dart';
 import 'demo_clock.dart';
 import 'repositories.dart';
+import '../core/i18n.dart';
 
 /// Price of one SMS segment to Germany (Twilio list price), for the counter.
 const double smsPriceUsd = 0.094;
@@ -32,7 +33,7 @@ const Duration overdueGrace = Duration(minutes: 15);
 
 /// Synthetic storm used by "Simulate new forecast run". The organisers' API
 /// is a fixed historical forecast, so a real second run cannot happen here.
-const double simulatedLightning = 35;
+const double simulatedLightning = 80; // above every task's limit (25 % or 75 %)
 const double simulatedGustIncrease = 5;
 const Duration simulatedStormLength = Duration(hours: 2);
 const Duration simulatedStormDelay = Duration(minutes: 40);
@@ -255,7 +256,7 @@ StepCheck? firstBreach(List<WeatherRow> rows, TaskRule task, DateTime from, Date
 }
 
 /// [rows] with the synthetic storm of "Simulate new forecast run" from [from]:
-/// lightning probability 35 % and gusts +5 m/s for two hours.
+/// lightning probability 80 % and wind +5 m/s gusts, +2.5 m/s speed, for two hours.
 List<WeatherRow> addSyntheticStorm(List<WeatherRow> rows, DateTime from) {
   final until = from.add(simulatedStormLength);
   return [
@@ -266,8 +267,11 @@ List<WeatherRow> addSyntheticStorm(List<WeatherRow> rows, DateTime from) {
         WeatherRow(time: r.time, values: {
           ...r.values,
           'lpi': simulatedLightning,
-          if (r.values['wg_10m'] != null) 'wg_10m': r.values['wg_10m']! + simulatedGustIncrease,
-          if (r.values['ws_10m'] != null) 'ws_10m': r.values['ws_10m']! + simulatedGustIncrease / 2,
+          // Wind at every height (wg_10m, wg_100m, ws_100m, …): gusts +5, speed +2.5.
+          for (final e in r.values.entries)
+            if (e.key.startsWith('wg_')) e.key: e.value + simulatedGustIncrease,
+          for (final e in r.values.entries)
+            if (e.key.startsWith('ws_')) e.key: e.value + simulatedGustIncrease / 2,
         }),
   ];
 }
@@ -276,8 +280,12 @@ List<WeatherRow> addSyntheticStorm(List<WeatherRow> rows, DateTime from) {
 /// Be down by 09:50. Reply OK." Fits one SMS.
 String updateSmsText(CheckIn c, StepCheck breach) {
   final hazard = breach.breaches.first.rule.label;
-  final text = '$hazard from ${formatClock(breach.time)} at ${c.siteLabel}. '
-      'Start climbing down now. Be down by ${formatClock(c.mustBeDownBy)}. Reply OK.';
+  final text = t('{hazard} from {time} at {site}. Start climbing down now. Be down by {down}. Reply OK.', {
+    'hazard': hazard,
+    'time': formatClock(breach.time),
+    'site': c.siteLabel,
+    'down': formatClock(c.mustBeDownBy),
+  });
   return text.length <= 160 ? text : '${text.substring(0, 157)}...';
 }
 
@@ -285,7 +293,8 @@ String updateSmsText(CheckIn c, StepCheck breach) {
 String updatePushText(StepCheck breach) {
   final b = breach.breaches.first;
   final value = b.value == null ? '' : ' ${formatNumber(b.value!)}${b.rule.unitSuffix}';
-  return 'New forecast: ${b.rule.label.toLowerCase()}$value from ${formatClock(breach.time)}.';
+  return t('New forecast: {name}{value} from {time}.',
+      {'name': lowerName(b.rule.label), 'value': value, 'time': formatClock(breach.time)});
 }
 
 /// The control room, with check-ins and alerts. One instance for the app.
@@ -380,7 +389,7 @@ class ControlRoom extends ChangeNotifier {
       siteId: a.site.id,
       siteLabel: a.site.label,
       taskId: a.task.id,
-      taskLabel: a.task.label,
+      taskLabel: a.task.name,
       workStart: slot.start,
       workEnd: slot.end,
       descent: descent,
@@ -414,17 +423,57 @@ class ControlRoom extends ChangeNotifier {
     return c;
   }
 
-  /// The technician confirmed the alert (tap, volume button or SMS "OK").
+  /// The technician confirmed the alert (tap, volume up, voice or SMS "OK").
   Future<void> confirmAlert(String id) async {
     final c = byId(id)!;
     if (!c.alertRinging) return;
     c.alertConfirmedAt = now;
     _log(
       AlertChannel.reply,
-      '${c.crew} confirmed: climbing down. Supervisor informed (simulated).',
+      '${c.crew} confirmed: climbing down. Site manager informed (simulated).',
       c: c,
     );
     await _save();
+  }
+
+  /// Undo within 10 s of "Start task": the check-in is taken back.
+  Future<void> cancelCheckIn(String id) async {
+    final c = byId(id)!;
+    _checkIns.remove(c);
+    _log(AlertChannel.checkIn, '${c.crew} cancelled ${c.taskLabel} right after starting.');
+    await _save();
+  }
+
+  /// The technician said "help", "stuck", "hurt"…: escalate now, no waiting.
+  Future<void> reportProblem(String id, String said) async {
+    final c = byId(id)!;
+    c.escalated = true;
+    _log(
+      AlertChannel.escalation,
+      '${c.crew} reported a problem by voice ("$said"). Site manager: call them on the site radio now.',
+      c: c,
+    );
+    await _save();
+  }
+
+  /// Help asked from the assistant with no task running.
+  Future<void> helpRequest(String crew, String reason) async {
+    _log(AlertChannel.escalation, '$crew asked for help from the assistant ("$reason"). Site manager: call them now.');
+    await _save();
+  }
+
+  /// The technician asked for more time. The answer is always the engine's
+  /// "be down by"; the site manager is told.
+  Future<void> moreTimeAsked(String id, int? minutes, {required bool weatherHolds}) async {
+    final c = byId(id)!;
+    _log(
+      AlertChannel.reply,
+      '${c.crew} asked for ${minutes == null ? 'more time' : '$minutes more min'}. '
+      '${weatherHolds ? 'The weather holds longer, but' : 'The weather does not allow it, so'} '
+      'they must be down by ${formatClock(c.phoneDownBy)}. Treated as confirmed.',
+      c: c,
+    );
+    await confirmAlert(id);
   }
 
   /// The technician answered the SMS with OK.
@@ -524,7 +573,7 @@ class ControlRoom extends ChangeNotifier {
         _log(
           AlertChannel.escalation,
           'No confirmation from ${c.crew} in ${replyTimeout.inMinutes} min. '
-          'Supervisor: call them on the site radio.',
+          'Site manager: call them on the site radio.',
           c: c,
         );
         changed = true;
@@ -535,7 +584,7 @@ class ControlRoom extends ChangeNotifier {
         _log(
           AlertChannel.overdue,
           '${c.crew} has not checked out ${overdueGrace.inMinutes} min after '
-          '"be down by" ${formatClock(c.mustBeDownBy)}. Supervisor alerted.',
+          '"be down by" ${formatClock(c.mustBeDownBy)}. Site manager alerted.',
           c: c,
         );
         changed = true;
@@ -558,7 +607,7 @@ class ControlRoom extends ChangeNotifier {
       final task = taskFor(c);
       if (rows == null || task == null) continue;
       if (_phoneOnline) c.forecastCheckedAt = now;
-      final breach = firstBreach(rows, task.organiserRule, now, c.mustBeDownBy);
+      final breach = firstBreach(rows, task, now, c.mustBeDownBy);
       if (breach == null) continue;
       worse++;
       c.mustBeDownBy = breach.time;
@@ -593,7 +642,7 @@ class ControlRoom extends ChangeNotifier {
   /// Adds other crews for the Crews tab (clearly simulated): Crew 1 working,
   /// Crew 3 checked out.
   Future<void> seedOtherCrews(Site site, Map<String, TaskRule> tasks) async {
-    String label(String id, String fallback) => tasks[id]?.label ?? fallback;
+    String label(String id, String fallback) => tasks[id]?.name ?? fallback;
     final t = now;
     _checkIns.add(CheckIn(
       id: 'c${_nextId++}',

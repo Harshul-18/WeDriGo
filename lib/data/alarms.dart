@@ -3,6 +3,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/timezone.dart' as tz;
 
 import '../core/format.dart';
+import '../core/i18n.dart';
 
 /// The climb-down alarm as a local notification, so it rings with no
 /// network and with the app in the background.
@@ -96,7 +97,7 @@ class ClimbDownAlarm {
     try {
       final first = _realTime(alarmAt, demoNow);
       for (var i = 0; i < _ringIds.length; i++) {
-        await _at(_ringIds[i], first.add(_repeatEvery * i), 'Start climbing down now', body);
+        await _at(_ringIds[i], first.add(_repeatEvery * i), t('Start climbing down now'), body);
       }
     } on Object {
       // Exact alarms not allowed: the in-app alarm still works while open.
@@ -107,7 +108,7 @@ class ClimbDownAlarm {
   Future<void> scheduleReminder({required DateTime at, required DateTime demoNow, required String body}) async {
     if (!_ready || !at.isAfter(demoNow)) return;
     try {
-      await _at(_reminderId, _realTime(at, demoNow), 'Be down soon', body);
+      await _at(_reminderId, _realTime(at, demoNow), t('Be down soon'), body);
     } on Object {
       // See scheduleAlarm.
     }

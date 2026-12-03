@@ -238,14 +238,14 @@ String? whatIfAnswer(String question, Assessment a, List<DayOutlook> outlook) {
     final slot = day.earliest;
     if (slot == null) {
       return 'No. On ${formatDay(day.day)} there is no $need for '
-          '${a.task.label.toLowerCase()} between $from UTC and midnight.';
+          '${a.task.label.toLowerCase()} between $from and midnight.';
     }
     if (day.plannedTimeSuitable) {
-      return 'Yes. On ${formatDay(day.day)} the $need fits from $from UTC, '
+      return 'Yes. On ${formatDay(day.day)} the $need fits from $from, '
           'the planned start time: ${formatSlot(slot.start, slot.end)}. '
           'The site supervisor gives the final authorisation.';
     }
-    return 'Not at $from UTC. On ${formatDay(day.day)} the first $need is '
+    return 'Not at $from. On ${formatDay(day.day)} the first $need is '
         '${formatSlot(slot.start, slot.end)}. The site supervisor gives the final authorisation.';
   }
 
@@ -254,7 +254,7 @@ String? whatIfAnswer(String question, Assessment a, List<DayOutlook> outlook) {
       final slot = d.earliest;
       if (slot != null) {
         return 'The earliest $need for ${a.task.label.toLowerCase()} '
-            'from $from UTC is ${formatDay(d.day)}, ${formatSlot(slot.start, slot.end)}.';
+            'from $from is ${formatDay(d.day)}, ${formatSlot(slot.start, slot.end)}.';
       }
     }
     return 'There is no $need for ${a.task.label.toLowerCase()} on any day from $span.';

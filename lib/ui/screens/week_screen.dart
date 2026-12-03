@@ -8,6 +8,7 @@ import '../theme.dart';
 import '../widgets/basics.dart';
 import '../widgets/verdict.dart';
 import 'result_screen.dart';
+import '../../core/i18n.dart';
 
 /// "This week": Go, Delay or No-Go for each day within working hours.
 class WeekScreen extends StatelessWidget {
@@ -16,16 +17,16 @@ class WeekScreen extends StatelessWidget {
   const WeekScreen({super.key, required this.week});
 
   String _window(Assessment? a) {
-    if (a == null) return 'No forecast data';
+    if (a == null) return t('No forecast data');
     final slot = a.workSlot;
-    if (slot == null) return 'No safe window';
-    return a.decision == Decision.delay ? 'From ${formatClock(slot.start)}' : formatSlot(slot.start, slot.end);
+    if (slot == null) return t('No safe window');
+    return a.decision == Decision.delay ? t('From {time}', {'time': formatClock(slot.start)}) : formatSlot(slot.start, slot.end);
   }
 
   @override
   Widget build(BuildContext context) {
     final best = week.bestDay;
-    final need = week.task.window == null ? 'whole working period' : formatDuration(week.task.window!);
+    final need = week.task.window == null ? t('whole working period') : formatDuration(week.task.window!);
     return Scaffold(
       body: SafeArea(
         bottom: false,
@@ -33,25 +34,25 @@ class WeekScreen extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(AppSizes.page, 0, AppSizes.page, 24),
           children: [
             const Align(alignment: Alignment.centerLeft, child: BackLink('Plan')),
-            LargeTitle('This week', subtitle: '${week.task.label} · ${week.site.label} · needs $need'),
+            LargeTitle('This week', subtitle: '${week.task.label} · ${week.site.label} · ${t('needs {need}', {'need': need})}'),
             const SizedBox(height: 12),
             Container(
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
               decoration: BoxDecoration(color: AppColors.card, borderRadius: BorderRadius.circular(AppSizes.cardRadius)),
               child: best == null
-                  ? const Text('No safe day in this period.', style: AppText.headline)
+                  ? Text(t('No safe day in this period.'), style: AppText.headline)
                   : Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Best day',
+                        Text(t('Best day'),
                             style: AppText.footnote.copyWith(
                                 color: verdictColor(best.assessment!.decision), fontWeight: FontWeight.w600)),
                         const SizedBox(height: 2),
                         Text(formatDateLong(best.day), style: AppText.title2),
                         const SizedBox(height: 2),
                         Text(
-                          '${formatSlot(best.assessment!.workSlot!.start, best.assessment!.workSlot!.end)}'
-                          ' · ${formatDuration(best.assessment!.required)} of safe weather',
+                          '${formatSlot(best.assessment!.workSlot!.start, best.assessment!.workSlot!.end)} · '
+                          '${t('{need} of safe weather', {'need': formatDuration(best.assessment!.required)})}',
                           style: AppText.subhead,
                         ),
                       ],
@@ -76,7 +77,7 @@ class WeekScreen extends StatelessWidget {
                 ),
             ]),
             const SectionFooter(
-              'Tap a day for details. Forecasts further ahead are less certain, so re-check the day before.',
+              'Working hours 08:00–17:00 UTC. Forecasts further ahead are less certain, so re-check the day before.',
             ),
           ],
         ),

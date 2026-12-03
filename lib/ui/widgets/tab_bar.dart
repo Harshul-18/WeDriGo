@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
+import '../../core/i18n.dart';
 
 class TabItem {
   final IconData icon;
@@ -79,7 +80,7 @@ class _Item extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 2),
-        Text(item.label, style: AppText.caption.copyWith(color: color, fontSize: 11, fontWeight: FontWeight.w500)),
+        Text(t(item.label), style: AppText.caption.copyWith(color: color, fontSize: 11, fontWeight: FontWeight.w500)),
       ],
     );
   }

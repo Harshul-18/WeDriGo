@@ -1,38 +1,51 @@
-# Example limits for preparation. Blade delamination repair uses the workshop example; the other five tasks are placeholders. Replace this file with the organizers' CSV on 3 December.
+# Organisers' thresholds (HackSTEM challenge details). Working hours 08:00-17:00 UTC, every day.
+# tp limits are in mm/h: tp_1h is the 1-hour sum of the 10-minute tp (confirm with the organisers). ia_bld1 "0, no icing" is written as <= 0.
 task_id,role,task,window_hours,variable,operator,threshold,unit
-site_access,manager,Site access and authorization,period,wg_10m,<,15,m/s
-site_access,manager,Site access and authorization,period,lpi,<,5,%
-site_access,manager,Site access and authorization,period,tp_1h,<,2,mm
-site_access,manager,Site access and authorization,period,t_2m,>,-10,°C
-site_access,manager,Site access and authorization,period,t_2m,<,35,°C
-site_access,manager,Site access and authorization,period,heat_index,<,32,°C
-major_corrective_maintenance,manager,Major corrective maintenance,5,ws_10m,<,12,m/s
-major_corrective_maintenance,manager,Major corrective maintenance,5,wg_10m,<,15,m/s
-major_corrective_maintenance,manager,Major corrective maintenance,5,lpi,<,5,%
-major_corrective_maintenance,manager,Major corrective maintenance,5,tp_1h,<,1,mm
-major_corrective_maintenance,manager,Major corrective maintenance,5,t_2m,>,-10,°C
-major_corrective_maintenance,manager,Major corrective maintenance,5,t_2m,<,35,°C
-major_corrective_maintenance,manager,Major corrective maintenance,5,ia_bld1,<,0.1,kg/m²
-major_corrective_maintenance,manager,Major corrective maintenance,5,heat_index,<,32,°C
-crane_operation,manager,Crane operation,4,ws_10m,<,9,m/s
-crane_operation,manager,Crane operation,4,wg_10m,<,12,m/s
-crane_operation,manager,Crane operation,4,lpi,<,5,%
-crane_operation,manager,Crane operation,4,tp_1h,<,2,mm
-crane_operation,manager,Crane operation,4,ia_bld1,<,0.05,kg/m²
-blade_replacement,technician,Blade replacement,5,ws_10m,<,8,m/s
-blade_replacement,technician,Blade replacement,5,wg_10m,<,10,m/s
-blade_replacement,technician,Blade replacement,5,lpi,<,5,%
-blade_replacement,technician,Blade replacement,5,tp_1h,<,0.5,mm
-blade_replacement,technician,Blade replacement,5,ia_bld1,<,0.05,kg/m²
-blade_delamination_repair,technician,Blade delamination repair,3,ws_10m,<,10,m/s
-blade_delamination_repair,technician,Blade delamination repair,3,wg_10m,<,12,m/s
-blade_delamination_repair,technician,Blade delamination repair,3,lpi,<,5,%
-blade_delamination_repair,technician,Blade delamination repair,3,tp_1h,<,1,mm
-blade_delamination_repair,technician,Blade delamination repair,3,t_2m,>,-5,°C
-blade_delamination_repair,technician,Blade delamination repair,3,r_50m,<,95,%
-tower_inspection,technician,Tower/nacelle inspection,2,wg_10m,<,15,m/s
-tower_inspection,technician,Tower/nacelle inspection,2,lpi,<,5,%
-tower_inspection,technician,Tower/nacelle inspection,2,tp_1h,<,2,mm
+site_access,manager,Site access and authorisation,period,ws_100m,<=,15,m/s
+site_access,manager,Site access and authorisation,period,wg_100m,<=,20,m/s
+site_access,manager,Site access and authorisation,period,lpi,<,75,%
+site_access,manager,Site access and authorisation,period,tp_1h,<,2,mm/h
+site_access,manager,Site access and authorisation,period,ia_bld1,<=,0,kg/m²
+site_access,manager,Site access and authorisation,period,t_2m,<,32,°C
+site_access,manager,Site access and authorisation,period,t_2m,>,-10,°C
+site_access,manager,Site access and authorisation,period,r_100m,<,99,%
+major_corrective_maintenance,manager,Major corrective maintenance,5,ws_100m,<=,12,m/s
+major_corrective_maintenance,manager,Major corrective maintenance,5,wg_100m,<=,15,m/s
+major_corrective_maintenance,manager,Major corrective maintenance,5,lpi,<,25,%
+major_corrective_maintenance,manager,Major corrective maintenance,5,tp_1h,<,1,mm/h
+major_corrective_maintenance,manager,Major corrective maintenance,5,ia_bld1,<=,0,kg/m²
+major_corrective_maintenance,manager,Major corrective maintenance,5,t_2m,<,32,°C
+major_corrective_maintenance,manager,Major corrective maintenance,5,t_2m,>,-5,°C
+major_corrective_maintenance,manager,Major corrective maintenance,5,r_100m,<,95,%
+crane_operation,manager,Crane operation,4,ws_100m,<=,11,m/s
+crane_operation,manager,Crane operation,4,wg_100m,<=,12,m/s
+crane_operation,manager,Crane operation,4,lpi,<,25,%
+crane_operation,manager,Crane operation,4,tp_1h,<,0.5,mm/h
+crane_operation,manager,Crane operation,4,ia_bld1,<=,0,kg/m²
+crane_operation,manager,Crane operation,4,t_2m,<,32,°C
+crane_operation,manager,Crane operation,4,t_2m,>,-5,°C
+crane_operation,manager,Crane operation,4,r_100m,<,95,%
+blade_replacement,technician,Blade replacement,5,ws_100m,<=,11,m/s
+blade_replacement,technician,Blade replacement,5,wg_100m,<=,12,m/s
+blade_replacement,technician,Blade replacement,5,lpi,<,25,%
+blade_replacement,technician,Blade replacement,5,tp_1h,<,0.5,mm/h
+blade_replacement,technician,Blade replacement,5,ia_bld1,<=,0,kg/m²
+blade_replacement,technician,Blade replacement,5,t_2m,<,30,°C
+blade_replacement,technician,Blade replacement,5,t_2m,>,-5,°C
+blade_replacement,technician,Blade replacement,5,r_100m,<,92,%
+blade_delamination_repair,technician,Blade delamination repair,3,ws_100m,<=,11,m/s
+blade_delamination_repair,technician,Blade delamination repair,3,wg_100m,<=,12,m/s
+blade_delamination_repair,technician,Blade delamination repair,3,lpi,<,25,%
+blade_delamination_repair,technician,Blade delamination repair,3,tp_1h,<,0.5,mm/h
+blade_delamination_repair,technician,Blade delamination repair,3,ia_bld1,<=,0,kg/m²
+blade_delamination_repair,technician,Blade delamination repair,3,t_2m,<,30,°C
+blade_delamination_repair,technician,Blade delamination repair,3,t_2m,>,-7,°C
+blade_delamination_repair,technician,Blade delamination repair,3,r_100m,<,92,%
+tower_inspection,technician,Tower/nacelle inspection,2,ws_100m,<=,15,m/s
+tower_inspection,technician,Tower/nacelle inspection,2,wg_100m,<=,20,m/s
+tower_inspection,technician,Tower/nacelle inspection,2,lpi,<,75,%
+tower_inspection,technician,Tower/nacelle inspection,2,tp_1h,<,2,mm/h
+tower_inspection,technician,Tower/nacelle inspection,2,ia_bld1,<=,0,kg/m²
+tower_inspection,technician,Tower/nacelle inspection,2,t_2m,<,32,°C
 tower_inspection,technician,Tower/nacelle inspection,2,t_2m,>,-10,°C
-tower_inspection,technician,Tower/nacelle inspection,2,t_2m,<,35,°C
-tower_inspection,technician,Tower/nacelle inspection,2,heat_index,<,32,°C
+tower_inspection,technician,Tower/nacelle inspection,2,r_100m,<,95,%
