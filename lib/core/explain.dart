@@ -1,5 +1,6 @@
 import 'engine.dart';
 import 'format.dart';
+import 'region.dart';
 import 'rules.dart';
 
 String describeBreach(LimitBreach breach) {
@@ -8,6 +9,19 @@ String describeBreach(LimitBreach breach) {
   if (value == null) return '$name has no forecast value';
   return '$name is ${formatNumber(value)}${breach.rule.unitShown} '
       '(limit ${breach.rule.limitShown})';
+}
+
+/// A limit exceeded near the site, e.g. "At Thu 5 Feb 14:20, 31 km west of
+/// the site (upstream), wind gusts is 13 m/s (limit <= 12 m/s)."
+String describeRegionWarning(RegionWarning w) {
+  final where = w.distanceKm < 1.5
+      ? 'at the site'
+      : '${w.distanceKm.round()} km ${compassName(w.bearing)} of the site';
+  final area = switch (w.area) {
+    RegionArea.upstream => ' (upstream)',
+    RegionArea.aroundForIcing => '',
+  };
+  return 'At ${formatDayTime(w.step.time)}, $where$area, ${describeStep(w.step)}.';
 }
 
 /// The first two broken limits of [step], e.g. "wind gusts is 13 m/s (limit < 12 m/s)".
@@ -272,6 +286,9 @@ String bufferShort(BufferCheck c) {
 }
 
 String whyText(Assessment a) {
+  if (a.nearbyWeatherBlocked) {
+    return 'Nearby weather rules out every otherwise suitable slot during working hours.';
+  }
   final need = formatDuration(a.required);
   final buffer = a.buffer;
   if (buffer != null && buffer.status == BufferStatus.breached) {
@@ -325,6 +342,7 @@ String _joinAnd(List<String> parts) {
 
 /// One short line for a day in the manager's week view.
 String dayReason(Assessment a) {
+  if (a.nearbyWeatherBlocked) return 'Nearby weather blocks every slot';
   final buffer = a.buffer;
   if (buffer != null) return bufferShort(buffer);
   switch (a.decision) {
