@@ -1037,7 +1037,8 @@ class AssistantAgent extends ChangeNotifier {
     final t = text.toLowerCase();
     final g = const RuleFormFiller().fill(text, rules: app.rules, today: app.clock.today, role: app.role);
     final args = <String, dynamic>{
-      if (g.siteId != null) 'site_id': g.siteId,
+      // No site named: the one open in the app, as the AI does.
+      'site_id': g.siteId ?? app.myActive?.siteId ?? app.form.siteId,
       if (g.taskId != null) 'task_id': g.taskId,
       if (g.day != null) 'date': _iso(g.day!),
       if (g.day != null) 'from_date': _iso(g.day!),

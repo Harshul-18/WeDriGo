@@ -321,14 +321,24 @@ class _Bubble extends StatelessWidget {
             ),
           // Without AI text (keyword mode) the engine output is the answer and
           // stays open; with an AI answer it is folded away under the toggle.
-          for (final result in m.results) ...[
-            if (!m.aiText && m.text != '…') ...[const SizedBox(height: 8), _EngineCard(result.text)],
-            if (result.check != null)
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton(onPressed: () => onOpen(result), child: const Text('Open the result')),
-              ),
-          ],
+          // Keyword mode: each engine answer is shown, with its own button.
+          if (!m.aiText && m.text != '…')
+            for (final result in m.results) ...[
+              const SizedBox(height: 8),
+              _EngineCard(result.text),
+              if (result.check != null)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(onPressed: () => onOpen(result), child: const Text('Open the result')),
+                ),
+            ]
+          // AI answer: one button, for the first check. The AI may check several
+          // times (other start times or days); those are in the folded details.
+          else if (m.results.where((r) => r.check != null).firstOrNull case final first?)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(onPressed: () => onOpen(first), child: const Text('Open the result')),
+            ),
           if (action != null) ...[
             const SizedBox(height: 8),
             Container(
@@ -352,7 +362,7 @@ class _Bubble extends StatelessWidget {
             ),
           ],
           if (m.aiText && m.text != '…' && (m.results.isNotEmpty || m.trace.isNotEmpty))
-            _Details(key: ObjectKey(m), results: m.results, trace: m.trace)
+            _Details(key: ObjectKey(m), results: m.results, trace: m.trace, onOpen: onOpen)
           else if (m.trace.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 6),
@@ -429,8 +439,9 @@ class _EngineCard extends StatelessWidget {
 class _Details extends StatefulWidget {
   final List<ToolResult> results;
   final List<String> trace;
+  final ValueChanged<ToolResult> onOpen;
 
-  const _Details({super.key, required this.results, required this.trace});
+  const _Details({super.key, required this.results, required this.trace, required this.onOpen});
 
   @override
   State<_Details> createState() => _DetailsState();
@@ -456,7 +467,16 @@ class _DetailsState extends State<_Details> {
         ),
       ),
       if (_open) ...[
-        for (final r in widget.results) ...[_EngineCard(r.text), const SizedBox(height: 6)],
+        for (final r in widget.results) ...[
+          _EngineCard(r.text),
+          // With several checks, each one opens from here.
+          if (r.check != null && widget.results.where((x) => x.check != null).length > 1)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(onPressed: () => widget.onOpen(r), child: const Text('Open this result')),
+            ),
+          const SizedBox(height: 6),
+        ],
         if (widget.trace.isNotEmpty) Text('🔧 ${widget.trace.join(' · ')}', style: AppText.caption),
       ],
     ]);
