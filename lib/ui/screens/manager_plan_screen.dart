@@ -194,6 +194,8 @@ class _ManagerPlanScreenState extends State<ManagerPlanScreen>
                 ),
                 _WeekCard(week: week, best: best, onOpen: _openDay),
                 SectionNote(_hoursNote(week)),
+                if (week.regionalNote case final regionalNote?)
+                  SectionNote(regionalNote),
                 const SectionHeader('All tasks, same days'),
                 _AllTasksCard(week: week),
               ],

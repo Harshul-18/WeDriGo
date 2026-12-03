@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:wedrigo/core/calendar_export.dart';
 import 'package:wedrigo/core/engine.dart';
 import 'package:wedrigo/core/explain.dart';
+import 'package:wedrigo/core/region.dart';
 import 'package:wedrigo/core/rules.dart';
 
 void main() {
@@ -25,6 +26,22 @@ void main() {
       afterWorkText(right, end),
       'It gets too cold and thunderstorms become likely right after the work ends. Finish on time.',
     );
+  });
+
+  test('weather around the site, in plain words without values or distances', () {
+    final at = DateTime.utc(2026, 2, 5, 14, 20);
+    final upstream = RegionWarning(
+      area: RegionArea.upstream,
+      step: StepCheck(at, const [LimitBreach(gust, 13), LimitBreach(lightning, 30)]),
+      point: const GeoPoint(52.3, 8.0),
+      distanceKm: 31,
+      bearing: 270,
+    );
+    final text = plainRegionWarning(upstream);
+    expect(text, startsWith('Strong wind gusts and thunderstorms west of the site may reach it around '));
+    expect(text, isNot(contains('km')));
+    expect(text, isNot(contains('m/s')));
+    expect(text, isNot(contains('limit')));
   });
 
   test('a whole schedule as one calendar file', () {

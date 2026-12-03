@@ -21,6 +21,7 @@
 - Task window (result screen, technician): **Add to calendar** at the very end of the page (seen only after scrolling down) saves that work slot.
 - Removed the white explanation card under the Go/Delay/No-Go banner.
 - Weather that turns soon after the work ends (within 4 h) is now part of the yellow warning box, for the technician too, in plain words without numbers, e.g. "The wind gusts get stronger soon after the work ends. Finish on time." (`afterWorkText` in `lib/core/explain.dart`).
+- Merged GitHub's surrounding-aware forecast (weather near the site in the yellow box). Kept both features; nearby weather is written in plain words without values or distances, e.g. "Strong wind gusts west of the site may reach it around Thu 5 Feb 14:20." (`plainRegionWarning`).
 
 ## Main areas to review
 

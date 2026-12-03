@@ -1,5 +1,6 @@
 import 'engine.dart';
 import 'format.dart';
+import 'region.dart';
 import 'rules.dart';
 
 String describeBreach(LimitBreach breach) {
@@ -8,6 +9,19 @@ String describeBreach(LimitBreach breach) {
   if (value == null) return '$name has no forecast value';
   return '$name is ${formatNumber(value)}${breach.rule.unitShown} '
       '(limit ${breach.rule.limitShown})';
+}
+
+/// A limit exceeded near the site, e.g. "At Thu 5 Feb 14:20, 31 km west of
+/// the site (upstream), wind gusts is 13 m/s (limit <= 12 m/s)."
+String describeRegionWarning(RegionWarning w) {
+  final where = w.distanceKm < 1.5
+      ? 'at the site'
+      : '${w.distanceKm.round()} km ${compassName(w.bearing)} of the site';
+  final area = switch (w.area) {
+    RegionArea.upstream => ' (upstream)',
+    RegionArea.aroundForIcing => '',
+  };
+  return 'At ${formatDayTime(w.step.time)}, $where$area, ${describeStep(w.step)}.';
 }
 
 /// The first two broken limits of [step], e.g. "wind gusts is 13 m/s (limit < 12 m/s)".
@@ -20,7 +34,9 @@ String describeStep(StepCheck step) {
 String describeDayOutlook(DayOutlook day) {
   final earliest = day.earliest;
   if (earliest == null) return '${formatDay(day.day)}: no window';
-  final tentative = day.tentative ? ' (tentative, re-check at the next forecast run)' : '';
+  final tentative = day.tentative
+      ? ' (tentative, re-check at the next forecast run)'
+      : '';
   if (day.plannedTimeSuitable) {
     return '${formatDay(day.day)}: suitable from ${formatClock(day.plannedStart)}$tentative';
   }
@@ -35,7 +51,9 @@ String describeNeed(Assessment a) => a.descent == Duration.zero
 /// "Stricter than the organiser rule (Go): wind gust at 50 m ..." or null.
 String? describeTightening(Assessment a) {
   if (!a.tightened) return null;
-  final why = a.tightenedBy.isEmpty ? 'WeDriGo safety checks' : a.tightenedBy.join(' and ');
+  final why = a.tightenedBy.isEmpty
+      ? 'WeDriGo safety checks'
+      : a.tightenedBy.join(' and ');
   return 'Stricter than the organiser rule (${a.organiserDecision!.label}) because of $why.';
 }
 
@@ -54,16 +72,16 @@ String templateExplanation(Assessment a) {
         end == null
             ? ' Conditions stay suitable to the end of the assessed period.'
             : ' Conditions stay suitable until ${formatClock(end.time)}, '
-                'when ${describeStep(end)}.',
+                  'when ${describeStep(end)}.',
       );
     case Decision.delay:
       final step = a.plannedBreach;
       text.write(
         step == null
             ? 'The planned $required slot from ${formatClock(a.plannedStart)} '
-                'runs past the assessed period.'
+                  'runs past the assessed period.'
             : 'Not from ${formatClock(a.plannedStart)}: at '
-                '${formatClock(step.time)} ${describeStep(step)}.',
+                  '${formatClock(step.time)} ${describeStep(step)}.',
       );
       text.write(
         ' The first continuous $required window starts '
@@ -119,23 +137,31 @@ Map<String, Object?> assessmentFacts(
     'task': a.task.label,
     'site': a.site.label,
     'decision': a.decision.label,
-    if (a.organiserDecision != null) 'organiser_rule_decision': a.organiserDecision!.label,
+    if (a.organiserDecision != null)
+      'organiser_rule_decision': a.organiserDecision!.label,
     if (a.tightenedBy.isNotEmpty) 'made_stricter_by': a.tightenedBy,
-    if (a.latestSafeStart != null) 'latest_safe_start_utc': formatDayTime(a.latestSafeStart!),
-    if (a.mustBeDownBy != null) 'must_be_down_by_utc': formatDayTime(a.mustBeDownBy!),
-    if (a.descent > Duration.zero) 'time_to_get_down': formatDuration(a.descent),
+    if (a.latestSafeStart != null)
+      'latest_safe_start_utc': formatDayTime(a.latestSafeStart!),
+    if (a.mustBeDownBy != null)
+      'must_be_down_by_utc': formatDayTime(a.mustBeDownBy!),
+    if (a.descent > Duration.zero)
+      'time_to_get_down': formatDuration(a.descent),
     'caution_tight_margin': a.caution,
     'planned_start_utc': formatDayTime(a.plannedStart),
     'required_continuous_window': describeNeed(a),
     'assessed_until_utc': formatDayTime(a.periodEnd),
     'work_slot_utc': slot == null ? null : formatSlot(slot.start, slot.end),
-    'conditions_suitable_until_utc':
-        window == null || a.windowEndBreach == null ? null : formatDayTime(window.end),
-    'what_breaks_at_window_end':
-        a.windowEndBreach == null ? null : describeStep(a.windowEndBreach!),
-    'problem_in_planned_slot':
-        a.plannedBreach == null ? null : describeStep(a.plannedBreach!),
-    if (climbDownBy != null) 'start_climb_down_by_utc': formatDayTime(climbDownBy),
+    'conditions_suitable_until_utc': window == null || a.windowEndBreach == null
+        ? null
+        : formatDayTime(window.end),
+    'what_breaks_at_window_end': a.windowEndBreach == null
+        ? null
+        : describeStep(a.windowEndBreach!),
+    'problem_in_planned_slot': a.plannedBreach == null
+        ? null
+        : describeStep(a.plannedBreach!),
+    if (climbDownBy != null)
+      'start_climb_down_by_utc': formatDayTime(climbDownBy),
     if (climbDown != null) 'assumed_climb_down_time': formatDuration(climbDown),
     'limits': [for (final l in a.task.limits) '${l.label} ${l.limitText}'],
     'closest_values_in_slot': [
@@ -167,7 +193,11 @@ String? _mainHazard(Assessment a) {
 ///
 /// Technicians get what to do on site. The site manager gets the
 /// scheduling consequence of the same forecast.
-String alertText(Assessment a, {Duration? climbDown, Role audience = Role.technician}) {
+String alertText(
+  Assessment a, {
+  Duration? climbDown,
+  Role audience = Role.technician,
+}) {
   final slot = a.workSlot;
   final down = a.mustBeDownBy;
   final by = climbDown == null ? null : a.climbDownBy(climbDown);
@@ -178,26 +208,37 @@ String alertText(Assessment a, {Duration? climbDown, Role audience = Role.techni
   final String close;
   if (audience == Role.technician) {
     body = switch (a.decision) {
-      Decision.go => 'work ${formatSlot(slot!.start, slot.end)}'
-          '${by != null ? ', climb down by ${formatClock(by)}' : down != null ? ', down by ${formatClock(down)}' : ''}.',
-      Decision.delay => 'do not start ${formatClock(a.plannedStart)}$because. '
-          'Start ${formatDayTime(slot!.start)}.',
-      Decision.noGo => 'do not start$because. No ${formatDuration(a.required)} window '
-          'until ${formatDayTime(a.periodEnd)}.',
+      Decision.go =>
+        'work ${formatSlot(slot!.start, slot.end)}'
+            '${by != null
+                ? ', climb down by ${formatClock(by)}'
+                : down != null
+                ? ', down by ${formatClock(down)}'
+                : ''}.',
+      Decision.delay =>
+        'do not start ${formatClock(a.plannedStart)}$because. '
+            'Start ${formatDayTime(slot!.start)}.',
+      Decision.noGo =>
+        'do not start$because. No ${formatDuration(a.required)} window '
+            'until ${formatDayTime(a.periodEnd)}.',
     };
     close = 'Supervisor confirms.';
   } else {
     body = switch (a.decision) {
-      Decision.go => 'slot ${formatSlot(slot!.start, slot.end)} holds'
-          '${window != null && a.windowEndBreach != null ? ' until ${formatClock(window.end)}' : ''}.',
-      Decision.delay => 'planned ${formatClock(a.plannedStart)} fails$because. '
-          'Reschedule to ${formatDayTime(slot!.start)}.',
-      Decision.noGo => 'no ${formatDuration(a.required)} window until '
-          '${formatDayTime(a.periodEnd)}$because. Reassign the job.',
+      Decision.go =>
+        'slot ${formatSlot(slot!.start, slot.end)} holds'
+            '${window != null && a.windowEndBreach != null ? ' until ${formatClock(window.end)}' : ''}.',
+      Decision.delay =>
+        'planned ${formatClock(a.plannedStart)} fails$because. '
+            'Reschedule to ${formatDayTime(slot!.start)}.',
+      Decision.noGo =>
+        'no ${formatDuration(a.required)} window until '
+            '${formatDayTime(a.periodEnd)}$because. Reassign the job.',
     };
     close = 'Confirm with the technician.';
   }
-  final text = 'WeDriGo ${a.decision.label.toUpperCase()}'
+  final text =
+      'WeDriGo ${a.decision.label.toUpperCase()}'
       '${a.caution ? ' (tight)' : ''} ${a.task.label}, ${a.site.label}: '
       '$body $close';
   return text.length <= 160 ? text : '${text.substring(0, 157)}...';
@@ -240,6 +281,46 @@ String plainChange(LimitRule rule) {
   return '${rule.label.toLowerCase()} gets ${breakWord(rule)}';
 }
 
+/// What breaks a limit, as a plain noun phrase: "strong wind gusts".
+String _plainHazard(LimitRule rule) {
+  final v = rule.variable;
+  if (v.startsWith('wg')) return 'strong wind gusts';
+  if (v.startsWith('ws')) return 'strong wind';
+  if (v == 'lpi') return 'thunderstorms';
+  if (v.startsWith('tp')) return 'heavy rain';
+  if (v.startsWith('ia')) return 'ice on the turbines';
+  if (v.startsWith('t_')) {
+    return rule.isUpperLimit ? 'very hot weather' : 'very cold weather';
+  }
+  if (v.startsWith('r_')) return 'very damp air';
+  return '${rule.label.toLowerCase()} ${breakWord(rule)}';
+}
+
+/// Weather around the site, for the yellow box, in plain words without
+/// values, limits or distances: "Strong wind gusts west of the site may
+/// reach it around Thu 5 Feb 14:20."
+String plainRegionWarning(RegionWarning w) {
+  final hazards = <String>[];
+  for (final b in w.step.breaches) {
+    final h = _plainHazard(b.rule);
+    if (!hazards.contains(h)) hazards.add(h);
+  }
+  final what = hazards.length == 1
+      ? hazards.single
+      : '${hazards.sublist(0, hazards.length - 1).join(', ')} and ${hazards.last}';
+  final when = formatDayTime(w.step.time);
+  final String text;
+  if (w.distanceKm < 1.5) {
+    text = '$what at the site around $when.';
+  } else if (w.area == RegionArea.upstream) {
+    text =
+        '$what ${compassName(w.bearing)} of the site may reach it around $when.';
+  } else {
+    text = '$what near the site around $when.';
+  }
+  return '${text[0].toUpperCase()}${text.substring(1)}';
+}
+
 /// The weather turning soon after the work, for the yellow box: "The wind
 /// gusts get stronger soon after the work ends." No values or limits.
 String afterWorkText(StepCheck turn, DateTime slotEnd) {
@@ -273,7 +354,9 @@ String _firstBreach(StepCheck step) {
 
 /// "12:30", or "Thu 12:30" when it is not on the planned day.
 String _clockOrDay(DateTime time, DateTime reference) =>
-    siteDay(time) == siteDay(reference) ? formatClock(time) : formatDayTime(time);
+    siteDay(time) == siteDay(reference)
+    ? formatClock(time)
+    : formatDayTime(time);
 
 /// The "Why" text on the result screen.
 /// The nearby weather check's finding, e.g. "At 16:20, wind gusts is
@@ -306,6 +389,9 @@ String bufferShort(BufferCheck c) {
 }
 
 String whyText(Assessment a) {
+  if (a.nearbyWeatherBlocked) {
+    return 'Nearby weather rules out every otherwise suitable slot during working hours.';
+  }
   final need = formatDuration(a.required);
   final buffer = a.buffer;
   if (buffer != null && buffer.status == BufferStatus.breached) {
@@ -340,7 +426,9 @@ String _whyText(Assessment a, String need) {
       return '$why The first $need window with all limits holding starts at '
           '${_clockOrDay(slot.start, a.plannedStart)}.';
     case Decision.noGo:
-      final top = [for (final e in a.breachTime.take(2)) e.key.label.toLowerCase()];
+      final top = [
+        for (final e in a.breachTime.take(2)) e.key.label.toLowerCase(),
+      ];
       final longest = a.longestSafeStretch;
       final what = top.isEmpty ? 'the weather' : _joinAnd(top).toLowerCase();
       final stays = top.length == 2 ? 'stay' : 'stays';
@@ -353,12 +441,15 @@ String _whyText(Assessment a, String need) {
 }
 
 String _joinAnd(List<String> parts) {
-  final text = parts.length < 2 ? parts.join() : '${parts.first} and ${parts.last}';
+  final text = parts.length < 2
+      ? parts.join()
+      : '${parts.first} and ${parts.last}';
   return text.isEmpty ? text : text[0].toUpperCase() + text.substring(1);
 }
 
 /// One short line for a day in the manager's week view.
 String dayReason(Assessment a) {
+  if (a.nearbyWeatherBlocked) return 'Nearby weather blocks every slot';
   final buffer = a.buffer;
   if (buffer != null) return bufferShort(buffer);
   switch (a.decision) {
@@ -367,7 +458,7 @@ String dayReason(Assessment a) {
       return end == null
           ? 'All limits hold'
           : 'Until ${formatClock(end.time)}, then ${end.breaches.first.rule.label.toLowerCase()} '
-              '${breakWord(end.breaches.first.rule)}';
+                '${breakWord(end.breaches.first.rule)}';
     case Decision.delay:
       final step = a.plannedBreach;
       if (step == null) return 'Later start';
@@ -375,6 +466,8 @@ String dayReason(Assessment a) {
       return '${rule.label} ${breakWord(rule)} at ${formatClock(step.time)}';
     case Decision.noGo:
       final top = a.breachTime;
-      return top.isEmpty ? 'No suitable window' : brokenLimitText(top.first.key);
+      return top.isEmpty
+          ? 'No suitable window'
+          : brokenLimitText(top.first.key);
   }
 }

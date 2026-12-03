@@ -17,19 +17,28 @@ import 'package:wedrigo/state/app_state.dart';
 import 'package:wedrigo/ui/screens/root_screen.dart';
 
 void main() {
-  testWidgets('offline demo: check, start task, forecast update by SMS', (tester) async {
-    SharedPreferences.setMockInitialValues({'profile': jsonEncode(Profile.demo.toJson())});
+  testWidgets('offline demo: check, start task, forecast update by SMS', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      'profile': jsonEncode(Profile.demo.toJson()),
+    });
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     rootBundle.clear();
     await tester.pumpWidget(const WeDriGoApp());
     for (var i = 0; i < 50 && find.byType(RootScreen).evaluate().isEmpty; i++) {
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
       await tester.pump();
     }
     await tester.pumpAndSettle();
-    final app = Provider.of<AppState>(tester.element(find.byType(RootScreen)), listen: false);
+    final app = Provider.of<AppState>(
+      tester.element(find.byType(RootScreen)),
+      listen: false,
+    );
 
     // The API is off in tests: the fake test site's "tomorrow" (Tue 3 Feb
     // 2026) is calm, so blade delamination repair at 08:00 is a Go.
@@ -37,29 +46,25 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Blade delamination repair').last);
     await tester.pumpAndSettle();
-    // Technicians never work alone: the manager has paired this phone's
-    // technician with a colleague for the slot that is checked.
+    final task = app.planTask!;
+    final site = app.siteById(app.form.siteId);
     final start = siteTimeToUtc(app.form.day, app.form.startMinutes);
-    await tester.runAsync(
-      () => app.restoreJobs([
-        for (final (i, name) in [app.phoneTechnician, 'Max Schulz'].indexed)
-          AssignedJob(
-            id: 'pair-$i',
-            teamId: 'pair',
-            assignee: name,
-            siteId: app.form.siteId,
-            siteLabel: app.siteById(app.form.siteId).label,
-            taskId: 'blade_delamination_repair',
-            taskLabel: 'Blade delamination repair',
-            start: start,
-            end: start.add(const Duration(hours: 3)),
-            from: 'Site manager',
-            assignedAt: app.clock.now,
-            status: AssignedStatus.planned,
-          ),
-      ]),
+    final job = AssignedJob(
+      id: 'demo-paired-job',
+      teamId: 'demo-paired-team',
+      assignee: app.profile!.name,
+      siteId: site.id,
+      siteLabel: site.label,
+      taskId: task.id,
+      taskLabel: task.label,
+      start: start,
+      end: start.add(task.window ?? const Duration(hours: 8)),
+      from: 'Site manager',
+      assignedAt: app.clock.now,
     );
-    await tester.pumpAndSettle();
+    app.assigned.add(job);
+    await app.addTechniciansToJob(job.id, ['Max Schulz']);
+
     await tester.runAsync(() async {
       await tester.tap(find.byKey(const ValueKey('check-button')));
       await Future<void>.delayed(const Duration(seconds: 2));
@@ -84,11 +89,16 @@ void main() {
       await app.simulateForecastRun();
     });
     await tester.pumpAndSettle();
-    expect(app.room.events.any((e) => e.text.contains('Forecast run 2 (simulated)')), isTrue);
+    expect(
+      app.room.events.any((e) => e.text.contains('Forecast run 2 (simulated)')),
+      isTrue,
+    );
     expect(app.room.smsCount, 0);
     await tester.runAsync(() => app.advanceClock(const Duration(minutes: 31)));
     await tester.pumpAndSettle();
-    final sms = app.room.events.where((e) => e.channel == AlertChannel.sms).toList();
+    final sms = app.room.events
+        .where((e) => e.channel == AlertChannel.sms)
+        .toList();
     expect(sms, hasLength(1));
     expect(sms.single.text, startsWith('To ${app.profile!.name}:'));
 
