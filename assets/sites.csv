@@ -1,6 +1,10 @@
-# Organisers' locations (HackSTEM challenge details). Days are UTC. demo_day is the first attempt at that site.
+# Official locations from the organizers' challenge details (§2). The first row is the default site.
+# first_day and last_day (UTC dates) limit the date pickers to the days the forecast covers (2025).
+# demo_day is the "today" of the demo clock, the day before the site's first attempt, so "tomorrow" is the attempt day:
+#   Suderdeich: major corrective 2 Jan / 10 Oct, crane operation 22 Feb / 20 Dec. Schonwohld: site access 10 Jan / 8 Oct, blade delamination 16 Mar / 16 Jul.
+#   Natenstedt: blade replacement 1 Apr / 28 Jun. Leiferde: tower/nacelle inspection 9 Jan / 27 Mar.
 id,label,lat,lon,first_day,last_day,demo_day
-suderdeich,Suderdeich,54.2,8.9,2025-01-02,2025-12-25,2025-01-02
-schonwohld,Schonwohld,54.3,10.0,2025-01-10,2025-10-13,2025-01-10
-natenstedt,Natenstedt,52.8,8.5,2025-04-01,2025-06-29,2025-04-01
-leiferde,Leiferde,52.2,10.5,2025-01-09,2025-03-28,2025-01-09
+suderdeich,Suderdeich,54.2,8.9,2025-01-01,2025-12-31,2025-01-01
+schonwohld,Schonwohld,54.3,10.0,2025-01-01,2025-12-31,2025-01-09
+natenstedt,Natenstedt,52.8,8.5,2025-01-01,2025-12-31,2025-03-31
+leiferde,Leiferde,52.2,10.5,2025-01-01,2025-12-31,2025-01-08

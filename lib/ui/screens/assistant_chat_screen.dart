@@ -17,7 +17,6 @@ import '../widgets/buttons.dart';
 import 'ai_inspector_screen.dart';
 import 'result_screen.dart';
 import 'voice_mode_screen.dart';
-import 'week_planner_screens.dart';
 
 /// Asks for a photo from the camera or the gallery, made small for the model.
 Future<Uint8List?> pickPhoto(BuildContext context) async {
@@ -111,26 +110,22 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
     if (mounted) setState(() => _recording = ok);
   }
 
+  /// Opens the engine's result screen for a weather check.
   void _open(BuildContext context, AppState app, ToolResult r) {
     final check = r.check;
-    final Widget screen;
-    if (check != null) {
-      screen = ResultScreen(result: check, forManager: app.role == Role.manager, backLabel: 'Assistant');
-    } else if (r.open == 'schedule' && app.weekPlan != null) {
-      screen = const WeekScheduleScreen();
-    } else {
-      screen = const WeekJobsScreen();
-    }
-    Navigator.of(context).push(MaterialPageRoute(builder: (_) => screen));
+    if (check == null) return;
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => ResultScreen(result: check, forManager: app.role == Role.manager, backLabel: 'Assistant'),
+    ));
   }
 
   List<String> _examples(AppState app) => app.role == Role.manager
       ? const [
           'Best days for a blade replacement at Natenstedt',
-          'Draft a crane operation at Suderdeich',
-          'Crew 2 is off on Wednesday',
-          'Plan the week',
-          'Crew status',
+          'Schedule a crane operation at Suderdeich tomorrow',
+          'Who is free tomorrow?',
+          'What is planned this week?',
+          'Who is on a turbine now?',
         ]
       : const [
           'Can I do a tower inspection at Leiferde tomorrow?',
@@ -328,17 +323,10 @@ class _Bubble extends StatelessWidget {
           // stays open; with an AI answer it is folded away under the toggle.
           for (final result in m.results) ...[
             if (!m.aiText && m.text != '…') ...[const SizedBox(height: 8), _EngineCard(result.text)],
-            if (result.check != null || result.open != null)
+            if (result.check != null)
               Align(
                 alignment: Alignment.centerLeft,
-                child: TextButton(
-                  onPressed: () => onOpen(result),
-                  child: Text(result.check != null
-                      ? 'Open the result'
-                      : result.open == 'schedule'
-                          ? 'Open the schedule'
-                          : 'Open Jobs this week'),
-                ),
+                child: TextButton(onPressed: () => onOpen(result), child: const Text('Open the result')),
               ),
           ],
           if (action != null) ...[

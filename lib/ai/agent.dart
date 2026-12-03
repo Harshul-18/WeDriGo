@@ -27,9 +27,8 @@ import '../core/explain.dart';
 import '../core/format.dart';
 import '../core/rules.dart';
 import '../core/weather.dart' show loadForecast;
-import '../core/week_planner.dart' show WeekJob;
 import '../data/control_room.dart';
-import '../data/people.dart';
+import '../data/repositories.dart' show AssignedJob;
 import '../state/app_state.dart';
 import 'ai_tasks.dart';
 import 'chat_prompts.dart';
@@ -192,43 +191,26 @@ class AssistantAgent extends ChangeNotifier {
   ];
 
   late final List<AgentTool> _managerTools = [
-    AgentTool('crew_status', missing: (_) => null, run: (_) async => _crewStatus()),
-    AgentTool('list_week_jobs', missing: (_) => null, run: (_) async => _listWeekJobs()),
+    AgentTool('technician_status', missing: (_) => null, run: (_) async => _technicianStatus()),
+    AgentTool('list_jobs', missing: (_) => null, run: (a) async => _listJobs(a)),
+    AgentTool('people_status', missing: (_) => null, run: (a) async => _peopleStatus(a)),
     AgentTool(
-      'draft_job',
+      'schedule_job',
       confirm: true,
       missing: (a) => _task(a) == null
           ? 'Which task?'
-          : _task(a) == siteAccessTaskId
-              // The planner never places it: it is checked every day, as a banner.
-              ? 'Site access is not planned as a job: the app checks it every day for each site. Use find_best_days to see which days allow site access.'
-              : _site(a) == null
-                  ? 'Which site?'
-                  : null,
-      run: _draftJob,
+          : _site(a) == null
+              ? 'Which site?'
+              : dayOrNull(a['date']) == null
+                  ? 'Which day?'
+                  : _badPeople(a['people']),
+      run: _scheduleJob,
     ),
     AgentTool(
-      'remove_week_job',
+      'unassign_job',
       confirm: true,
-      missing: (a) => _weekJob(a['job_id']) == null ? 'Which job? (job_id from list_week_jobs)' : null,
-      run: _removeWeekJob,
-    ),
-    AgentTool(
-      'crew_unavailable',
-      confirm: true,
-      missing: (a) => _crew(a['crew']) == null
-          ? 'Which crew?'
-          : dayOrNull(a['date']) == null
-              ? 'Which day?'
-              : null,
-      run: _crewUnavailable,
-    ),
-    AgentTool('plan_week', missing: (_) => null, run: (_) => _planWeek()),
-    AgentTool(
-      'assign_plan',
-      confirm: true,
-      missing: (_) => (app.weekPlan?.placed.isEmpty ?? true) ? 'There is no planned week yet. Plan the week first.' : null,
-      run: _assignPlan,
+      missing: (a) => _job(a['job_id']) == null ? 'Which job? (job_id from list_jobs)' : null,
+      run: _unassignJob,
     ),
   ];
 
@@ -248,21 +230,33 @@ class AssistantAgent extends ChangeNotifier {
 
   String? _text(Object? v) => v is String && v.trim().isNotEmpty ? v.trim() : null;
 
-  /// "Crew 2", "2", or a lead's name → "Crew 2".
-  String? _crew(Object? v) {
-    if (v is num) v = 'Crew ${v.toInt()}';
-    if (v is! String) return null;
-    final s = v.trim().toLowerCase();
-    for (final c in app.crews) {
-      final lead = crewLead(c.name, app.profile).name.toLowerCase();
-      if (s == c.name.toLowerCase() || s == c.name.split(' ').last || (lead.isNotEmpty && s.contains(lead.split(' ').first))) {
-        return c.name;
-      }
+  /// An assigned job by id (any member of a team).
+  AssignedJob? _job(Object? id) => app.assigned.where((j) => j.id == id).firstOrNull;
+
+  /// Technician names the model gave, matched to the app's people (first
+  /// names are enough). Null when none were given.
+  List<String>? _people(Object? v) {
+    if (v is! List || v.isEmpty) return null;
+    final out = <String>[];
+    for (final raw in v) {
+      final s = '$raw'.trim().toLowerCase();
+      final match = app.assignablePeople
+          .where((p) => p.toLowerCase() == s || p.toLowerCase().split(' ').first == s.split(' ').first)
+          .firstOrNull;
+      if (match == null) return const [];
+      if (!out.contains(match)) out.add(match);
     }
+    return out;
+  }
+
+  String? _badPeople(Object? v) {
+    final p = _people(v);
+    if (p == null) return null; // the app picks two free technicians
+    if (p.isEmpty) return 'Who? Technicians: ${app.assignablePeople.join(', ')}.';
+    if (p.length < 2) return 'Jobs need two technicians. Who goes with ${p.first}?';
     return null;
   }
 
-  WeekJob? _weekJob(Object? id) => app.weekJobs.where((j) => j.id == id).firstOrNull;
 
   /// "HH:MM" → minutes of the day (any hour), or null.
   int? _clockOrNull(Object? v) {
@@ -280,23 +274,23 @@ class AssistantAgent extends ChangeNotifier {
     final task = app.rules.tasks[_task(a)]!;
     final asked = dayOrNull(a['date']) ?? app.clock.today;
     final day = site.clampDay(asked);
-    final start = startOrNull(a['start_utc']) ?? workStartMinutes;
+    final start = startOrNull(a['start_time']) ?? workStartMinutes;
     final r = await app.runCheck(site: site, task: task, day: day, startMinutes: start);
     final x = r.assessment;
     final slot = x.workSlot;
     final head = slot == null
-        ? 'NO-GO for ${task.name} at ${site.label}, ${formatDate(day)}: no safe window '
-            '${start == workStartMinutes ? 'in working hours' : 'from ${formatMinutes(start)} UTC to the end of working hours'}.'
-        : '${x.decision.label.toUpperCase()} for ${task.name} at ${site.label}, ${formatDate(day)}: '
+        ? 'NO-GO for ${task.label} at ${site.label}, ${formatDate(day)}: no safe window '
+            '${start == workStartMinutes ? 'in working hours' : 'from ${formatMinutes(start)} to the end of working hours'}.'
+        : '${x.decision.label.toUpperCase()} for ${task.label} at ${site.label}, ${formatDate(day)}: '
             '${formatSlot(slot.start, slot.end)}. Be down by ${formatClock(slot.end)}.';
     return ToolResult(
       '${_movedNote(site, asked, day)}$head\n${whyText(x)}',
       check: r,
       data: {
-        'checked_from_utc': formatMinutes(start),
+        'checked_from': formatMinutes(start),
         'note': start == workStartMinutes
             ? 'Checked from the start of working hours.'
-            : 'Checked only from ${formatMinutes(start)} UTC on. Earlier times that day were not checked.',
+            : 'Checked only from ${formatMinutes(start)} on. Earlier times that day were not checked.',
         'engine_facts': _facts(x, slot?.end),
         'forecast_source': r.snapshot.sourceLabel,
       },
@@ -308,13 +302,13 @@ class AssistantAgent extends ChangeNotifier {
     final task = app.rules.tasks[_task(a)]!;
     final asked = dayOrNull(a['from_date']) ?? app.clock.today;
     final from = site.clampDay(asked);
-    final week = await app.checkDays(site: site, task: task, fromDay: from, days: lookAheadOptions.last);
+    final week = await app.checkDays(site, task, from, lookAheadOptions.last);
     final lines = [
       for (final d in week.days)
         '• ${formatDate(d.day)}: ${d.assessment == null ? 'no forecast' : d.assessment!.workSlot == null ? 'No-Go' : '${d.assessment!.decision.label} ${formatSlot(d.assessment!.workSlot!.start, d.assessment!.workSlot!.end)}'}',
     ];
     final best = week.bestDay;
-    return ToolResult('${_movedNote(site, asked, from)}${task.name} at ${site.label}:\n${lines.join('\n')}\n'
+    return ToolResult('${_movedNote(site, asked, from)}${task.label} at ${site.label}:\n${lines.join('\n')}\n'
         '${best == null ? 'No safe day in these 5 days.' : 'Best: ${formatDate(best.day)}.'}');
   }
 
@@ -323,8 +317,8 @@ class AssistantAgent extends ChangeNotifier {
     final site = app.siteById(_site(a)!);
     final asked = dayOrNull(a['date']) ?? app.clock.today;
     final day = site.clampDay(asked);
-    final fromMin = _clockOrNull(a['from_utc']) ?? workStartMinutes;
-    final toMin = _clockOrNull(a['to_utc']) ?? workEndMinutes;
+    final fromMin = _clockOrNull(a['from_time']) ?? workStartMinutes;
+    final toMin = _clockOrNull(a['to_time']) ?? workEndMinutes;
     final from = siteTimeToUtc(day, fromMin), to = siteTimeToUtc(day, toMin < fromMin ? fromMin : toMin);
     final snapshot = await loadForecast(site: site, from: from, to: to, variables: app.rules.variables, cache: app.cache);
     final units = <String, String>{
@@ -338,7 +332,7 @@ class AssistantAgent extends ChangeNotifier {
     final variables = {for (final r in shown) ...r.values.keys};
     return ToolResult(
       '${_movedNote(site, asked, day)}Forecast for ${site.label}, ${formatDate(day)}, '
-      '${formatMinutes(fromMin)}–${formatMinutes(toMin)} UTC: ${shown.length} rows.',
+      '${formatMinutes(fromMin)}–${formatMinutes(toMin)}: ${shown.length} rows.',
       show: false,
       data: {
         'site': site.label,
@@ -350,7 +344,7 @@ class AssistantAgent extends ChangeNotifier {
         'rows': [
           for (final r in shown)
             {
-              'time_utc': formatClockShort(r.time),
+              'time': formatClock(r.time),
               for (final e in r.values.entries) e.key: double.parse(e.value.toStringAsFixed(1)),
             },
         ],
@@ -362,14 +356,14 @@ class AssistantAgent extends ChangeNotifier {
     final one = taskOrNull(a['task_id'], app.rules.tasks.keys.toSet());
     final tasks = one == null ? app.rules.tasks.values.toList() : [app.rules.tasks[one]!];
     return ToolResult(
-      one == null ? 'Weather limits for all ${tasks.length} tasks.' : 'Weather limits for ${tasks.first.name}.',
+      one == null ? 'Weather limits for all ${tasks.length} tasks.' : 'Weather limits for ${tasks.first.label}.',
       show: false,
       data: {
         'tasks': [
           for (final t in tasks)
             {
               'task_id': t.id,
-              'name': t.name,
+              'name': t.label,
               'done_by': t.role.label,
               'needs_continuous_safe_window': t.window == null ? 'the whole working period' : formatDuration(t.window!),
               'limits': [for (final l in t.limits) '${l.label} ${l.limitText}'],
@@ -390,10 +384,10 @@ class AssistantAgent extends ChangeNotifier {
         '(${left.isNegative ? 'overdue' : '${formatDuration(left)} left'}). '
         'Climb-down alarm at ${formatClock(c.climbDownAt)}.';
     final data = <String, Object?>{
-      'now_utc': formatDayTime(app.clock.now),
-      'work_slot_utc': formatSlot(c.workStart, c.workEnd),
-      'be_down_by_utc': formatDayTime(c.phoneDownBy),
-      'climb_down_alarm_utc': formatDayTime(c.climbDownAt),
+      'now': formatDayTime(app.clock.now),
+      'work_slot': formatSlot(c.workStart, c.workEnd),
+      'be_down_by': formatDayTime(c.phoneDownBy),
+      'climb_down_alarm': formatDayTime(c.climbDownAt),
       'time_to_get_down': formatDuration(c.descent),
       if (c.alertText != null) 'alert_on_phone': c.alertText,
     };
@@ -405,7 +399,7 @@ class AssistantAgent extends ChangeNotifier {
         final end = siteTimeToUtc(siteDay(c.workStart), workEndMinutes);
         final snapshot = await loadForecast(
           site: site,
-          from: c.workStart.subtract(site.warnAround),
+          from: c.workStart.subtract(const Duration(hours: 4)),
           to: end,
           variables: app.rules.variables,
           cache: app.cache,
@@ -436,31 +430,31 @@ class AssistantAgent extends ChangeNotifier {
     ].join('\n'));
   }
 
+  /// Damage reports from this chat, newest last (demo: kept on this phone).
+  final List<String> damageReports = [];
+
   Future<ToolResult> _reportDamage(Map<String, dynamic> a) async {
-    final siteId = _site(a) ?? app.myActive?.siteId ?? app.tech.siteId;
+    final siteId = _site(a) ?? app.myActive?.siteId ?? app.form.siteId;
     final site = app.siteById(siteId);
     final taskId = _task(a) ?? taskOrNull(a['task_id'], app.rules.tasks.keys.toSet());
     final severity = const {'low', 'medium', 'high'}.contains(a['severity']) ? a['severity'] as String : 'unknown';
-    final text = '${_text(a['component']) ?? 'Turbine'}: ${_text(a['damage'])} (severity $severity) at ${site.label}.';
-    app.damageReports.add(text);
-    if (taskId != null && taskId != siteAccessTaskId) {
-      app.addWeekJob(app.rules.tasks[taskId]!, site);
-      return ToolResult('Report saved: $text\nDraft job "${app.rules.tasks[taskId]!.name}" added to the '
-          'site manager\'s Jobs this week. A person checks it before it is planned.');
-    }
-    return ToolResult('Report saved: $text\nThe site manager decides the repair.');
+    final repair = taskId == null ? '' : ' Suggested repair: ${app.rules.tasks[taskId]!.label}.';
+    final text = '${_text(a['component']) ?? 'Turbine'}: ${_text(a['damage'])} (severity $severity) at ${site.label}.$repair';
+    damageReports.add(text);
+    return ToolResult('Report saved for ${_managerName()}: $text\n'
+        'Demo: it is kept on this phone; your site manager plans the repair.');
   }
 
   Future<ToolResult> _callForHelp(Map<String, dynamic> a) async {
     final reason = _text(a['reason']) ?? 'Help requested from the assistant';
-    if (app.myActive != null) {
-      await app.reportProblem(reason);
-    } else {
-      await app.room.helpRequest(app.profile?.crew ?? 'Crew', reason);
-    }
-    final manager = siteManagerOf(app.profile);
-    return ToolResult('${manager.name} has been alerted (simulated): "$reason". '
-        'If you can, call ${manager.phone}.');
+    final phone = app.profile?.managerPhone ?? '';
+    return ToolResult('${_managerName()} has been alerted (simulated): "$reason".'
+        '${phone.isEmpty ? '' : ' If you can, call $phone.'}');
+  }
+
+  String _managerName() {
+    final n = app.profile?.managerName ?? '';
+    return n.isEmpty ? 'your site manager' : n;
   }
 
   /// The engine's facts for the model, with "be down by" as the app shows it.
@@ -469,10 +463,11 @@ class AssistantAgent extends ChangeNotifier {
   /// (the end of the work slot), so it is renamed to avoid two different
   /// "be down by" times.
   Map<String, Object?> _facts(Assessment x, DateTime? beDownBy) {
-    final f = Map<String, Object?>.of(assessmentFacts(x));
-    final breaks = f.remove('must_be_down_by_utc');
-    if (breaks != null) f['conditions_hold_until_utc'] = breaks;
-    if (beDownBy != null) f['be_down_by_utc'] = formatDayTime(beDownBy);
+    // Times are the app's local times; the "_utc" in the engine's key names is dropped.
+    final f = {for (final e in assessmentFacts(x).entries) e.key.replaceAll('_utc', ''): e.value};
+    final breaks = f.remove('must_be_down_by');
+    if (breaks != null) f['conditions_hold_until'] = breaks;
+    if (beDownBy != null) f['be_down_by'] = formatDayTime(beDownBy);
     return f;
   }
 
@@ -483,122 +478,103 @@ class AssistantAgent extends ChangeNotifier {
 
   // -------------------------------------------------------- Manager tools
 
-  ToolResult _listWeekJobs() {
-    final last = app.weekFrom.add(const Duration(days: plannerDays - 1));
-    final plan = app.weekPlan;
-    String? scheduled(String id) {
-      final p = plan?.placed.where((p) => p.job.id == id).firstOrNull;
-      return p == null ? null : '${formatDate(p.day)} ${formatSlot(p.slot.start, p.slot.end)}, ${p.crew}';
-    }
+  /// Who is on a turbine now, and who needs attention.
+  ToolResult _technicianStatus() {
+    final now = app.clock.now;
+    final active = app.room.active;
+    if (active.isEmpty) return const ToolResult('Nobody is on a turbine right now.');
+    String status(CheckIn c) => switch (c.statusAt(now)) {
+          TechnicianStatus.ok => 'working',
+          TechnicianStatus.climbingDown => 'climbing down',
+          TechnicianStatus.noReply => 'NO REPLY to the alert',
+          TechnicianStatus.overdue => 'OVERDUE',
+          TechnicianStatus.done => 'down',
+        };
+    return ToolResult([
+      for (final c in active)
+        '• ${c.technician}: ${c.taskLabel} at ${c.siteLabel}, ${status(c)}, down by ${formatClock(c.mustBeDownBy)}',
+    ].join('\n'));
+  }
 
+  /// One line per team job: day, slot, task, site, people, job id.
+  String _jobLine(List<AssignedJob> team) {
+    final j = team.first;
+    return '• ${formatDate(siteDay(j.start))} ${formatSlot(j.start, j.end)}: ${j.taskLabel} at ${j.siteLabel}, '
+        '${[for (final t in team) t.assignee].join(' and ')} (job_id ${j.id})';
+  }
+
+  /// Assigned jobs from [from_date] (default today) for [days] days (default 7).
+  ToolResult _listJobs(Map<String, dynamic> a) {
+    final from = dayOrNull(a['from_date']) ?? app.clock.today;
+    final days = a['days'] is num ? (a['days'] as num).round().clamp(1, 31) : 7;
+    final until = from.add(Duration(days: days));
+    final seen = <String>{};
+    final teams = <List<AssignedJob>>[];
+    for (final j in [...app.assigned]..sort((x, y) => x.start.compareTo(y.start))) {
+      if (j.start.isBefore(from) || !j.start.isBefore(until)) continue;
+      final key = j.teamId ?? j.id;
+      if (!seen.add(key)) continue;
+      teams.add(app.teamFor(j));
+    }
+    if (teams.isEmpty) {
+      return ToolResult('No jobs from ${formatDate(from)} to ${formatDate(until.subtract(const Duration(days: 1)))}.');
+    }
+    return ToolResult('Jobs from ${formatDate(from)}:\n${[for (final t in teams) _jobLine(t)].join('\n')}');
+  }
+
+  /// Each technician's jobs on [date] (default today), or "free".
+  ToolResult _peopleStatus(Map<String, dynamic> a) {
+    final day = dayOrNull(a['date']) ?? app.clock.today;
     final lines = [
-      for (final j in app.weekJobs)
-        '• ${j.id}: ${j.task.name} at ${j.site.label}'
-            '${j.earliest == null ? '' : ', from ${formatDate(j.earliest!)}'}'
-            '${j.deadline == null ? '' : ', by ${formatDate(j.deadline!)}'}'
-            '${scheduled(j.id) == null ? '' : ' → ${scheduled(j.id)}'}',
+      for (final p in app.assignablePeople)
+        () {
+          final jobs = app.jobsOf(p, day);
+          return '• $p: ${jobs.isEmpty ? 'free' : jobs.map((j) => '${formatSlot(j.start, j.end)} ${j.taskLabel} at ${j.siteLabel}').join('; ')}';
+        }(),
     ];
-    final off = [
-      for (final e in app.crewOff.entries)
-        for (final d in e.value) '${e.key} off on ${formatDate(d)}',
-    ];
+    return ToolResult('Technicians on ${formatDate(day)}:\n${lines.join('\n')}');
+  }
+
+  /// Checks the task that day from the start of working hours and gives the
+  /// engine's work slot to two technicians (the named ones, or two free ones).
+  Future<ToolResult> _scheduleJob(Map<String, dynamic> a) async {
+    final site = app.siteById(_site(a)!);
+    final task = app.rules.tasks[_task(a)]!;
+    final asked = dayOrNull(a['date'])!;
+    final day = site.clampDay(asked);
+    final r = await app.runCheck(site: site, task: task, day: day, startMinutes: workStartMinutes);
+    final x = r.assessment;
+    final slot = x.workSlot;
+    if (slot == null) {
+      return ToolResult('${_movedNote(site, asked, day)}Not scheduled: NO-GO for ${task.label} at ${site.label}, ${formatDate(day)}. '
+          'No safe window that day.\n${whyText(x)}',
+          check: r, data: {'engine_facts': _facts(x, null)});
+    }
+    final people = _people(a['people']) ??
+        [for (final p in app.assignablePeople) if (app.busyReason(p, slot) == null) p].take(2).toList();
+    if (people.length < 2) {
+      return ToolResult('Not scheduled: fewer than two technicians are free ${formatDate(day)} ${formatSlot(slot.start, slot.end)}.',
+          check: r);
+    }
+    try {
+      await app.assignTeam(x, people);
+    } on Object catch (e) {
+      return ToolResult('Not scheduled: $e', check: r);
+    }
     return ToolResult(
-      app.weekJobs.isEmpty
-          ? 'No jobs this week yet (week ${formatDate(app.weekFrom)} to ${formatDate(last)}).'
-          : 'Jobs this week (${formatDate(app.weekFrom)} to ${formatDate(last)}):\n${lines.join('\n')}',
-      open: 'jobs',
-      data: {
-        'week_planned': plan != null,
-        if (off.isNotEmpty) 'crews_off': off,
-        if (plan != null && plan.unplaced.isNotEmpty)
-          'not_scheduled': [for (final u in plan.unplaced) '${u.job.id}: ${u.job.task.name} at ${u.job.site.label}. ${u.reason}'],
-      },
+      '${_movedNote(site, asked, day)}Scheduled ${task.label} at ${site.label}, ${formatDate(day)} '
+      '${formatSlot(slot.start, slot.end)} for ${people.join(' and ')} '
+      '(${x.decision.label}${x.decision.label == 'Go' ? '' : ' from the start of working hours'}).',
+      check: r,
+      data: {'engine_facts': _facts(x, slot.end)},
     );
   }
 
-  Future<ToolResult> _draftJob(Map<String, dynamic> a) async {
-    final task = app.rules.tasks[_task(a)]!;
-    final site = app.siteById(_site(a)!);
-    final count = a['count'] is num ? (a['count'] as num).round().clamp(1, 5) : 1;
-    final earliest = dayOrNull(a['earliest']), deadline = dayOrNull(a['deadline']);
-    final wasEmpty = app.weekJobs.isEmpty;
-    for (var i = 0; i < count; i++) {
-      app.addWeekJob(task, site, earliest: earliest, deadline: deadline);
-    }
-    var text = 'Added ${count == 1 ? '' : '$count × '}${task.name} at ${site.label} to Jobs this week';
-    if (earliest != null && earliest == deadline) text += ' for ${formatDate(earliest)}. The planner picks the safe time that day';
-    text += ' (${app.weekJobs.length} jobs now).';
-    // The planner only plans its 5-day week: move it, or say so.
-    final last = app.weekFrom.add(const Duration(days: plannerDays - 1));
-    if (earliest != null && (earliest.isBefore(app.weekFrom) || earliest.isAfter(last))) {
-      if (wasEmpty) {
-        app.setWeekFrom(earliest);
-        text += ' The planned week now starts on ${formatDate(earliest)}.';
-      } else {
-        text += ' Note: ${formatDate(earliest)} is outside the planned week (${formatDate(app.weekFrom)} to '
-            '${formatDate(last)}). Change "From" in Jobs this week to plan it.';
-      }
-    }
-    return ToolResult('$text Say "plan the week" to schedule it.', open: 'jobs');
-  }
-
-  Future<ToolResult> _removeWeekJob(Map<String, dynamic> a) async {
-    final job = _weekJob(a['job_id'])!;
-    final placed = app.weekPlan?.placed.where((p) => p.job.id == job.id).firstOrNull;
-    if (placed != null) {
-      app.removePlaced(placed);
-    } else {
-      app.removeWeekJob(job);
-    }
-    return ToolResult('Removed ${job.task.name} at ${job.site.label} (${job.id}). ${app.weekJobs.length} jobs left.', open: 'jobs');
-  }
-
-  Future<ToolResult> _crewUnavailable(Map<String, dynamic> a) async {
-    final crew = _crew(a['crew'])!;
-    final day = dayOrNull(a['date'])!;
-    app.setCrewOff(crew, day);
-    final last = app.weekFrom.add(const Duration(days: plannerDays - 1));
-    if (day.isBefore(app.weekFrom) || day.isAfter(last)) {
-      return ToolResult('$crew is off on ${formatDate(day)}. Saved, but that day is outside the planned week '
-          '(${formatDate(app.weekFrom)} to ${formatDate(last)}), so the plan does not change.');
-    }
-    if (app.weekJobs.isEmpty) return ToolResult('$crew is off on ${formatDate(day)}. It counts when you plan the week.');
-    final plan = await app.makeSchedule();
-    return ToolResult('$crew is off on ${formatDate(day)}. Planned again: ${_planSummary(plan.placed.length, plan.unplaced.length)}',
-        open: 'schedule');
-  }
-
-  Future<ToolResult> _planWeek() async {
-    if (app.weekJobs.isEmpty) return const ToolResult('No jobs this week yet. Add some first, for example "draft a blade repair at Schonwohld".');
-    final plan = await app.makeSchedule();
-    final lines = [
-      for (final p in plan.placed) '• ${formatDate(p.day)} ${formatSlot(p.slot.start, p.slot.end)}: ${p.job.task.name} at ${p.job.site.label}, ${p.crew}',
-      for (final u in plan.unplaced) '• Not scheduled: ${u.job.task.name} at ${u.job.site.label}. ${u.reason}',
-    ];
-    return ToolResult('${_planSummary(plan.placed.length, plan.unplaced.length)}\n${lines.join('\n')}', open: 'schedule');
-  }
-
-  Future<ToolResult> _assignPlan(Map<String, dynamic> a) async {
-    final n = await app.assignAll();
-    return ToolResult('Sent $n scheduled jobs to the crews. Each crew sees them in My jobs.', open: 'schedule');
-  }
-
-  String _planSummary(int placed, int unplaced) => '$placed of ${placed + unplaced} jobs scheduled.';
-
-  ToolResult _crewStatus() {
-    final now = app.clock.now;
-    final active = app.room.active;
-    if (active.isEmpty) return const ToolResult('No crew is on a turbine right now.');
-    String status(CheckIn c) => switch (c.statusAt(now)) {
-          CrewStatus.ok => 'working',
-          CrewStatus.climbingDown => 'climbing down',
-          CrewStatus.noReply => 'NO REPLY to the alert',
-          CrewStatus.overdue => 'OVERDUE',
-          CrewStatus.done => 'down',
-        };
-    return ToolResult([
-      for (final c in active) '• ${crewWithLead(c.crew, app.profile)}: ${c.taskLabel} at ${c.siteLabel}, ${status(c)}, down by ${formatClock(c.mustBeDownBy)}',
-    ].join('\n'));
+  Future<ToolResult> _unassignJob(Map<String, dynamic> a) async {
+    final job = _job(a['job_id'])!;
+    final removed = await app.unassignTeam(job.id);
+    return ToolResult('Removed ${job.taskLabel} at ${job.siteLabel}, ${formatDate(siteDay(job.start))} '
+        '${formatSlot(job.start, job.end)} (${[for (final j in removed) j.assignee].join(' and ')}).');
   }
 
   // ------------------------------------------------------------- One turn
@@ -820,15 +796,15 @@ class AssistantAgent extends ChangeNotifier {
 
   void _propose(ChatMessage reply, AgentTool tool, Map<String, dynamic> args, {String? toolCallId}) {
     final summary = switch (tool.name) {
-      'report_damage' => 'Save damage report: ${args['component'] ?? 'turbine'}, ${args['damage']}'
-          '${_task(args) == null ? '' : ' → draft "${app.rules.tasks[_task(args)]!.name}"'}',
-      'call_for_help' => 'Alert ${siteManagerOf(app.profile).name}: "${args['reason'] ?? 'help'}"',
-      'draft_job' => 'Add ${args['count'] is num && (args['count'] as num) > 1 ? '${args['count']} × ' : ''}'
-          '${app.rules.tasks[_task(args)]!.name} at ${app.siteById(_site(args)!).label} to Jobs this week'
-          '${dayOrNull(args['earliest']) != null && args['earliest'] == args['deadline'] ? ' for ${formatDate(dayOrNull(args['earliest'])!)}' : ''}',
-      'crew_unavailable' => '${_crew(args['crew'])} is off on ${formatDate(dayOrNull(args['date'])!)}',
-      'remove_week_job' => 'Remove ${_weekJob(args['job_id'])!.task.name} at ${_weekJob(args['job_id'])!.site.label} from Jobs this week',
-      'assign_plan' => 'Send ${app.weekPlan?.placed.length ?? 0} scheduled jobs to the crews',
+      'report_damage' => 'Save damage report: ${args['component'] ?? 'turbine'}, ${args['damage']}',
+      'call_for_help' => 'Alert ${_managerName()}: "${args['reason'] ?? 'help'}"',
+      'schedule_job' => 'Schedule ${app.rules.tasks[_task(args)]!.label} at ${app.siteById(_site(args)!).label} '
+          'on ${formatDate(dayOrNull(args['date'])!)} for '
+          '${_people(args['people'])?.join(' and ') ?? 'two free technicians'} (the engine picks the safe slot)',
+      'unassign_job' => () {
+          final j = _job(args['job_id'])!;
+          return 'Remove ${j.taskLabel} at ${j.siteLabel}, ${formatDate(siteDay(j.start))} ${formatSlot(j.start, j.end)}';
+        }(),
       _ => tool.name,
     };
     reply.action = PendingAction(tool, args, summary, toolCallId: toolCallId);
@@ -984,20 +960,20 @@ class AssistantAgent extends ChangeNotifier {
     return ChatPromptContext(
       manager: _manager,
       userName: me?.name,
-      crew: me?.crew,
-      managerName: siteManagerOf(me).name,
+      crew: null,
+      managerName: _managerName(),
       now: app.clock.now,
       today: app.clock.today,
       sites: siteList(app.rules),
       tasks: taskList(_allowedTasks),
-      crews: [for (final c in app.crews) crewWithLead(c.name, me)],
+      crews: _manager ? app.assignablePeople : const [],
       forecastDays: [
         for (final s in app.rules.sites.values)
           if (s.firstDay != null && s.lastDay != null)
             '${s.label} ${isoDay(s.firstDay!).substring(0, 10)} to ${isoDay(s.lastDay!).substring(0, 10)}',
       ],
       currentSite: () {
-        final site = app.siteById(c?.siteId ?? (_manager ? app.manager.siteId : app.tech.siteId));
+        final site = app.siteById(c?.siteId ?? app.form.siteId);
         return '${site.label} (${site.id})';
       }(),
       activeTask: c == null ? null : '${c.taskLabel} at ${c.siteLabel}, be down by ${formatClock(c.phoneDownBy)}',
@@ -1065,22 +1041,14 @@ class AssistantAgent extends ChangeNotifier {
       if (g.taskId != null) 'task_id': g.taskId,
       if (g.day != null) 'date': _iso(g.day!),
       if (g.day != null) 'from_date': _iso(g.day!),
-      if (g.startMinutes != null) 'start_utc': formatMinutes(g.startMinutes!),
+      if (g.startMinutes != null) 'start_time': formatMinutes(g.startMinutes!),
     };
     bool any(List<String> words) => words.any(t.contains);
     if (_manager) {
-      if (any(['off', 'sick', 'unavailable', 'not available', 'holiday'])) {
-        final number = RegExp(r'crew\s*(\d)').firstMatch(t)?.group(1);
-        // "Crew 2", or a lead's first name like "Alex".
-        final crew = number != null
-            ? 'Crew $number'
-            : [for (final c in app.crews) if (t.contains(crewLead(c.name, app.profile).name.split(' ').first.toLowerCase())) c.name].firstOrNull;
-        return ('crew_unavailable', {'crew': crew, if (g.day != null) 'date': _iso(g.day!)});
-      }
-      if (any(['plan the week', 'plan week', 'schedule', 're-plan', 'replan'])) return ('plan_week', {});
-      if (any(['status', 'who is', 'where are', 'on a turbine'])) return ('crew_status', {});
+      if (any(['status', 'who is on', 'where are', 'on a turbine'])) return ('technician_status', {});
+      if (any(['free', 'available', 'busy', 'who can'])) return ('people_status', {if (g.day != null) 'date': _iso(g.day!)});
       if (any(['best day', 'best time', 'when can', 'when', 'earliest', 'which day', 'find'])) return ('find_best_days', args);
-      if (g.taskId != null) return ('draft_job', args);
+      if (any(['jobs', 'schedule', 'planned', 'plan'])) return ('list_jobs', {});
       return null;
     }
     if (any(['down by', 'time left', 'how long', 'status'])) return ('task_status', {});

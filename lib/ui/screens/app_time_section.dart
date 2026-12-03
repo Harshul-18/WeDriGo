@@ -26,11 +26,11 @@ class AppTimeSection extends StatelessWidget {
         const SectionHeader('App date & time (testing)'),
         InsetCard(children: [
           ListRow(title: 'Date', value: _dateWithYear(now), chevron: true, onTap: () => _pickDate(context, app)),
-          ListRow(title: 'Time (UTC)', value: formatClockShort(now), chevron: true, onTap: () => _pickTime(context, app)),
+          ListRow(title: 'Time', value: formatClock(now), chevron: true, onTap: () => _pickTime(context, app)),
           ListRow(title: 'Jump to a scenario day', chevron: true, onTap: () => _pickScenario(context, app)),
           ListRow(
             title: 'Reset clock',
-            detail: 'Demo day of ${app.siteById(app.tech.siteId).label}',
+            detail: 'Demo day of ${app.siteById(app.form.siteId).label}',
             onTap: () async {
               await app.resetClock();
               if (context.mounted) showToast(context, 'App time: ${_dateWithYear(app.clock.now)} ${formatClock(app.clock.now)}');
@@ -62,7 +62,7 @@ class AppTimeSection extends StatelessWidget {
       initialDate: DateTime(now.year, now.month, now.day),
       firstDate: DateTime(2024),
       lastDate: DateTime(2027, 12, 31),
-      helpText: 'App date (UTC)',
+      helpText: 'App date',
     );
     if (picked == null || !context.mounted) return;
     await _set(context, app, siteTimeToUtc(DateTime.utc(picked.year, picked.month, picked.day), siteMinutes(now)));
@@ -72,8 +72,8 @@ class AppTimeSection extends StatelessWidget {
     final now = app.clock.now.toUtc();
     final picked = await showTimePicker(
       context: context,
-      initialTime: TimeOfDay(hour: now.hour, minute: now.minute),
-      helpText: 'App time (UTC)',
+      initialTime: TimeOfDay(hour: siteMinutes(now) ~/ 60, minute: siteMinutes(now) % 60),
+      helpText: 'App time',
       builder: (context, child) => MediaQuery(
         data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
         child: child!,
@@ -94,7 +94,7 @@ class AppTimeSection extends StatelessWidget {
             InsetCard(children: [
               for (final s in app.scenarios)
                 ListRow(
-                  title: '${s.number} · ${app.rules.tasks[s.taskId]?.name ?? s.taskId} · ${app.siteById(s.siteId).label}',
+                  title: '${s.number} · ${app.rules.tasks[s.taskId]?.label ?? s.taskId} · ${app.siteById(s.siteId).label}',
                   detail: 'Attempt ${s.attempt} · ${_dateWithYear(s.dateIni)} · ${s.role == Role.manager ? 'site manager' : 'technician'}',
                   onTap: () async {
                     Navigator.of(sheet).pop();
@@ -102,7 +102,7 @@ class AppTimeSection extends StatelessWidget {
                   },
                 ),
             ]),
-            const SectionFooter('Sets the app to 06:00 UTC on the scenario\'s first day, at its site, in its role.'),
+            const SectionFooter('Sets the app to 06:00 on the scenario\'s first day, at its site, in its role.'),
           ],
         ),
         tall: true,

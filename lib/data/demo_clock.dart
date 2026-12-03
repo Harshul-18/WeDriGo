@@ -7,7 +7,7 @@ import '../core/rules.dart';
 /// The app's "now".
 ///
 /// The forecast is a fixed historical dataset, so the app cannot use the
-/// phone's real clock. The demo clock starts at 06:10 UTC on the
+/// phone's real clock. The demo clock starts at 06:10 local time on the
 /// site's demo day (sites.csv) and then runs at normal speed. The demo panel
 /// can move it forward, and starting a task jumps it to the task's start.
 class DemoClock extends ChangeNotifier {
@@ -22,7 +22,7 @@ class DemoClock extends ChangeNotifier {
   /// The local calendar day of [now], as a date-only value.
   DateTime get today => siteDay(now);
 
-  /// 06:10 UTC on the site's demo day (or the real today).
+  /// 06:10 local time on the site's demo day (or the real today).
   static DateTime startFor(Site site) =>
       siteTimeToUtc(site.demoDay ?? siteDay(DateTime.now()), 6 * 60 + 10);
 

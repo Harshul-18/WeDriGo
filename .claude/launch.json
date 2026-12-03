@@ -1,0 +1,54 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "wedrigo-web",
+      "runtimeExecutable": "/home/finn/flutter/bin/flutter",
+      "runtimeArgs": [
+        "run",
+        "-d",
+        "web-server",
+        "--web-port",
+        "8080",
+        "--dart-define=WEDRIGO_USE_API=true"
+      ],
+      "port": 8080
+    },
+    {
+      "name": "wedrigo-web-check",
+      "runtimeExecutable": "/home/finn/flutter/bin/flutter",
+      "runtimeArgs": [
+        "run",
+        "-d",
+        "web-server",
+        "--web-port",
+        "8081",
+        "--dart-define=WEDRIGO_USE_API=true"
+      ],
+      "port": 8081
+    },
+    {
+      "name": "wedrigo-web-matthias",
+      "runtimeExecutable": "/home/matthias/development/flutter/bin/flutter",
+      "runtimeArgs": [
+        "run",
+        "-d",
+        "web-server",
+        "--web-port",
+        "8080",
+        "--dart-define=WEDRIGO_USE_API=true",
+        "--dart-define-from-file=.env"
+      ],
+      "port": 8080
+    },
+    {
+      "name": "kit-proxy",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "tool/kit_cors_proxy.py"
+      ],
+      "port": 8787,
+      "autoPort": false
+    }
+  ]
+}

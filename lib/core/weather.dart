@@ -34,6 +34,10 @@ String weatherEndpoint = defaultWeatherEndpoint;
 /// every check uses a saved or bundled forecast.
 bool phoneDataOff = false;
 
+/// The organisers' weather API is live since the hackathon day (3 Dec 2026).
+/// On by default; turn it off with `--dart-define=WEDRIGO_USE_API=false`.
+const bool useWeatherApi = bool.fromEnvironment('WEDRIGO_USE_API', defaultValue: true);
+
 /// Thrown instead of a network call while [phoneDataOff] is on.
 class NoDataSignal implements Exception {
   const NoDataSignal();
@@ -44,8 +48,7 @@ class NoDataSignal implements Exception {
 
 /// Variables computed on the phone, mapped to the API variables they need.
 ///
-/// - `tp_1h` sums the last six 10-minute `tp` steps, for limits in mm per hour
-///   (our reading of the organisers' "mm/h"; see open question 2 in config.dart).
+/// - `tp_1h` sums the last six 10-minute `tp` steps, for limits in mm per hour.
 /// - `rh_2m` is relative humidity at 2 m from temperature and dew point.
 /// - `heat_index` is the NOAA heat index (°C) from `t_2m` and `rh_2m`.
 ///
@@ -100,9 +103,8 @@ class ForecastSnapshot {
     this.bundled = false,
   });
 
-  /// "Live", "Offline copy" or the bundled organisers' copy.
-  String get sourceLabel =>
-      bundled ? "Bundled copy of the organisers' forecast" : (fromCache ? 'Offline copy' : 'Live');
+  /// "Live", "Offline copy" or "Bundled demo copy".
+  String get sourceLabel => bundled ? 'Bundled demo copy' : (fromCache ? 'Offline copy' : 'Live');
 
   Set<String> get variables => rows.isEmpty ? {} : rows.first.values.keys.toSet();
 
@@ -320,22 +322,13 @@ Future<ForecastSnapshot> fetchForecast({
   }
 }
 
-/// Parses `assets/demo_forecast.json`: the organisers' forecast for each
-/// scenario period, fetched once from their API (tool/fetch_demo_forecast.py).
-/// Each period has one site's values, one list per variable at a fixed step.
-List<ForecastSnapshot> parseBundledForecast(String json, Set<String> wanted) {
+/// Parses `assets/demo_forecast.json`: one site's API values, one list per
+/// variable at a fixed step, fetched once from the organisers' API.
+ForecastSnapshot parseBundledForecast(String json, Set<String> wanted) {
   final d = jsonDecode(json) as Map<String, dynamic>;
-  final fetchedAt = DateTime.parse(d['fetchedAt'] as String).toUtc();
-  final periods = (d['periods'] as List<dynamic>?) ?? [d];
-  return [
-    for (final p in periods) _bundledPeriod(p as Map<String, dynamic>, fetchedAt, wanted),
-  ];
-}
-
-ForecastSnapshot _bundledPeriod(Map<String, dynamic> p, DateTime fetchedAt, Set<String> wanted) {
-  final start = p['start'] as int;
-  final step = p['stepMs'] as int;
-  final vars = (p['vars'] as Map<String, dynamic>).map(
+  final start = d['start'] as int;
+  final step = d['stepMs'] as int;
+  final vars = (d['vars'] as Map<String, dynamic>).map(
     (k, v) => MapEntry(k, (v as List<dynamic>).map((x) => (x as num?)?.toDouble()).toList()),
   );
   final length = vars.values.first.length;
@@ -351,11 +344,11 @@ ForecastSnapshot _bundledPeriod(Map<String, dynamic> p, DateTime fetchedAt, Set<
   ];
   final all = withDerivedVariables(rows, wanted);
   return ForecastSnapshot(
-    siteId: p['siteId'] as String,
+    siteId: d['siteId'] as String,
     // The first hour only feeds hourly sums.
     from: all.first.time.add(const Duration(hours: 1)),
     to: all.last.time,
-    fetchedAt: fetchedAt,
+    fetchedAt: DateTime.parse(d['fetchedAt'] as String).toUtc(),
     rows: all,
     fromCache: true,
     bundled: true,
@@ -421,6 +414,9 @@ Future<ForecastSnapshot> loadForecast({
   required Set<String> variables,
   required ForecastCache cache,
 }) async {
+  if (!useWeatherApi) {
+    throw NoForecastData('The weather API is switched off (WEDRIGO_USE_API=false).');
+  }
   try {
     final snapshot = await fetchForecast(
       site: site,

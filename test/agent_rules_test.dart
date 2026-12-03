@@ -1,31 +1,50 @@
-// The Assistant tab without any AI (keyword rules): the tools still run,
-// and the agent says when a day was moved or is outside the planned week.
+// The Assistant tab without any AI (keyword rules), on the team's app state:
+// the tools still run and answer with the engine's own text. Needs the
+// network: the weather comes from the organisers' API.
 
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wedrigo/core/rules.dart' show Role;
+import 'package:wedrigo/data/repositories.dart' show Profile;
 import 'package:wedrigo/state/app_state.dart';
+
+Profile _profile(Role role) => Profile(
+      name: role == Role.manager ? 'Anna Becker' : 'Max Schulz',
+      phone: '+49 151 0000 0000',
+      role: role,
+      managerName: 'Anna Becker',
+      managerPhone: '+49 151 0000 0101',
+    );
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   HttpOverrides.global = null;
 
-  test('agent tells when a day is moved', () async {
+  test('technician: a weather check by keywords', () async {
     SharedPreferences.setMockInitialValues({});
     final app = await AppState.load();
-    expect(app.ai.available, isFalse);
+    await app.saveProfile(_profile(Role.technician));
+    expect(app.assistant.usesTools, isFalse, reason: 'no AI key in tests');
 
-    await app.setRole(Role.technician);
-    var m = await app.assistant.send('Can I do a tower inspection at Leiferde tomorrow?');
-    stdout.writeln(m.result?.text);
-    expect(m.result?.text, contains('forecast does not cover'));
+    final m = await app.assistant.send('Can I do a tower inspection at Leiferde tomorrow?');
+    stdout.writeln('${m.text} | ${m.trace} | ${m.result?.text}');
+    expect(m.result?.text, contains('Tower'));
+    expect(m.result?.check, isNotNull);
+  }, timeout: const Timeout(Duration(minutes: 2)));
 
-    await app.setRole(Role.manager);
-    m = await app.assistant.send('Crew 2 is off on Wednesday');
-    await app.assistant.confirm(m, true);
+  test('manager: who is free, and the job list', () async {
+    SharedPreferences.setMockInitialValues({});
+    final app = await AppState.load();
+    await app.saveProfile(_profile(Role.manager));
+
+    var m = await app.assistant.send('Who is free tomorrow?');
     stdout.writeln(m.result?.text);
-    expect(m.result?.text, contains('outside the planned week'));
+    expect(m.result?.text, contains('Technicians on'));
+
+    m = await app.assistant.send('What jobs are planned?');
+    stdout.writeln(m.result?.text);
+    expect(m.result?.text, anyOf(contains('Jobs from'), contains('No jobs')));
   }, timeout: const Timeout(Duration(minutes: 2)));
 }

@@ -14,6 +14,7 @@
 import 'dart:convert';
 
 import '../core/config.dart';
+import '../core/format.dart' show formatClock, siteDay;
 import 'ai_tasks.dart' show isoDay;
 
 /// What the prompts need to know about the app right now.
@@ -40,7 +41,7 @@ class ChatPromptContext {
   /// The site the user has open in the app ("Schonwohld (schonwohld)"), or null.
   final String? currentSite;
 
-  /// "Blade delamination repair at Suderdeich, be down by 11:00 UTC", or null.
+  /// "Blade delamination repair at Suderdeich, be down by 11:00", or null.
   final String? activeTask;
 
   /// The tools this role can call, in order.
@@ -73,8 +74,8 @@ String chatSystemPrompt(ChatPromptContext c) {
   final days = [for (var i = 0; i < 8; i++) isoDay(c.today.add(Duration(days: i)))];
   final who = c.manager
       ? 'You are talking to ${c.userName ?? 'the site manager'}, the site manager. '
-          'They plan the week, give jobs to the crews and watch the crews working on turbines.'
-      : 'You are talking to ${c.userName ?? 'a technician'}, a wind turbine technician in ${c.crew ?? 'a crew'}. '
+          'They plan the work, give jobs to pairs of technicians and watch the technicians on the turbines.'
+      : 'You are talking to ${c.userName ?? 'a technician'}, a wind turbine technician. Technicians always work in pairs. '
           'Their site manager is ${c.managerName}. Technicians climb turbines and do the work; '
           'only the site manager plans and books jobs.';
 
@@ -87,18 +88,18 @@ $who
 - Now: ${_dayTime(c.now)} (the app's clock; it may be a demo date).
 - Today is ${days[0]}. Tomorrow is ${days[1]}. Use exactly these words for these days.
 - The next days: ${days.join(', ')}.
-- Working hours: $workingHoursText, every day. All times in the app are UTC.
+- Working hours: 08:00 to 17:00, every day. All times in the app and in tool results are German local time (Europe/Berlin). Write them as given, without "UTC".
 ${c.currentSite == null ? '' : '- The site open in the app right now: ${c.currentSite}. Use it when the user says "here" or names no site; if they name another site, use theirs.\n'}${c.forecastDays.isEmpty ? '' : '- Forecast data exists only for these days: ${c.forecastDays.join('; ')}. For other days the tools fall back to the nearest day with data; say so.\n'}${c.activeTask == null ? '- No task is in progress for this user right now.' : '- A task is in progress: ${c.activeTask}. Use task_status for details and the reasons.'}
-${c.manager && c.crews.isNotEmpty ? '- Crews: ${c.crews.join(', ')}.\n' : ''}
+${c.manager && c.crews.isNotEmpty ? '- Technicians: ${c.crews.join(', ')}. Every job goes to two of them.\n' : ''}
 # What you help with
 ${c.manager ? '''- Find the best days for a task, and explain why a day is or is not suitable.
-- Draft jobs for "Jobs this week", remove jobs, mark a crew as off, plan the week and send the plan to the crews.
+- Schedule a task at a site on a day for two technicians (the engine picks the safe slot), list the jobs, remove a job, and tell who is free or busy on a day.
 - Tell who is working on a turbine now and who needs attention.
 - Explain the weather and its dangers for the work, with real numbers from the tools.''' : '''- Check if a task can be done at a site and time, and explain why or why not.
 - Explain dangers: which weather value breaks which limit, when, and what that means on the turbine.
 - Tell how the weather changes later in the day and how that affects the work.
 - The task in progress: be down by, time left, and why that time was set.
-- The jobs the site manager gave to their crew.
+- The jobs the site manager gave them.
 - Report damage (it becomes a draft repair job for the manager) and call for help.'''}
 
 # Safety rules (most important)
@@ -120,7 +121,7 @@ In the app's timeline, amber means every limit holds but a value is close to its
 # Honesty
 - Only state facts from this message or from tool results.
 - If no tool gives you the answer, say plainly that you cannot answer that in this app, and say what you can do instead. That is always better than guessing.
-- Never invent sites, tasks, crews, jobs, weather values, dates or times.
+- Never invent sites, tasks, people, jobs, weather values, dates or times.
 - If a tool returns an error, say in simple words what went wrong. Never pretend it worked.
 
 # How to use the tools
@@ -164,7 +165,7 @@ User: ok, when can I do it instead?   (after a No-Go at 12:00; check_weather fro
 
 String _dayTime(DateTime t) {
   String two(int n) => n.toString().padLeft(2, '0');
-  return '${isoDay(t)} ${two(t.hour)}:${two(t.minute)} UTC';
+  return '${isoDay(siteDay(t))} ${formatClock(t)} (local time)';
 }
 
 // ==================================================================== Tools
@@ -188,7 +189,7 @@ List<Map<String, dynamic>> chatToolSpecs(List<String> names, {required List<Stri
         'site_id': site,
         'task_id': task,
         'date': _date,
-        'start_utc': {'type': 'string', 'description': 'Planned start as HH:MM UTC, inside working hours. Default: start of working hours.'},
+        'start_time': {'type': 'string', 'description': 'Planned start as HH:MM local time, inside working hours. Default: start of working hours.'},
       },
       ['site_id', 'task_id'],
     ),
@@ -204,8 +205,8 @@ List<Map<String, dynamic>> chatToolSpecs(List<String> names, {required List<Stri
       {
         'site_id': site,
         'date': _date,
-        'from_utc': {'type': 'string', 'description': 'HH:MM UTC. Default 08:00.'},
-        'to_utc': {'type': 'string', 'description': 'HH:MM UTC. Default 17:00.'},
+        'from_time': {'type': 'string', 'description': 'HH:MM local time. Default 08:00.'},
+        'to_time': {'type': 'string', 'description': 'HH:MM local time. Default 17:00.'},
       },
       ['site_id'],
     ),
@@ -221,7 +222,7 @@ List<Map<String, dynamic>> chatToolSpecs(List<String> names, {required List<Stri
       {},
       [],
     ),
-    'my_jobs': ('The jobs the site manager assigned to the user\'s crew.', {}, []),
+    'my_jobs': ('The jobs the site manager assigned to the user.', {}, []),
     'report_damage': (
       '[needs Confirm] Saves a damage report and drafts the repair job for the site manager. Use when the user describes damage.',
       {
@@ -240,43 +241,38 @@ List<Map<String, dynamic>> chatToolSpecs(List<String> names, {required List<Stri
       },
       ['reason'],
     ),
-    'crew_status': ('Who is on a turbine now, their task, be down by, and who is overdue or not answering an alert.', {}, []),
-    'list_week_jobs': (
-      'The jobs in "Jobs this week" with their job ids, the planned week, crews that are off, and the current schedule if the week was planned.',
-      {},
+    'technician_status': ('Who is on a turbine now, their task, be down by, and who is overdue or not answering an alert.', {}, []),
+    'list_jobs': (
+      'The assigned jobs with day, time slot, task, site, the two technicians and the job_id. Use it before unassign_job, or for "what is planned".',
+      {
+        'from_date': {..._date, 'description': 'First day, YYYY-MM-DD. Default today.'},
+        'days': {'type': 'integer', 'minimum': 1, 'maximum': 31, 'description': 'How many days. Default 7.'},
+      },
       [],
     ),
-    'draft_job': (
-      '[needs Confirm] Adds a job to "Jobs this week". For "book it for <day>", set earliest and deadline to that day; the planner picks the time. Not for site access: that is checked every day, not planned.',
+    'people_status': (
+      'Each technician\'s jobs on one day, or "free". Use it for "who is free tomorrow".',
+      {'date': {..._date, 'description': 'The day, YYYY-MM-DD. Default today.'}},
+      [],
+    ),
+    'schedule_job': (
+      '[needs Confirm] Schedules a task at a site on one day for two technicians. The engine checks the day from the start of working hours and uses its safe work slot; with No-Go nothing is scheduled. Without people, two free technicians are picked. Not for site access: that is checked every day, not planned.',
       {
         'task_id': task,
         'site_id': site,
-        'count': {'type': 'integer', 'minimum': 1, 'maximum': 5, 'description': 'How many of this job. Default 1.'},
-        'earliest': {..._date, 'description': 'First allowed day, YYYY-MM-DD.'},
-        'deadline': {..._date, 'description': 'Last allowed day, YYYY-MM-DD.'},
-      },
-      ['task_id', 'site_id'],
-    ),
-    'remove_week_job': (
-      '[needs Confirm] Removes one job from "Jobs this week". Get the job_id from list_week_jobs first.',
-      {
-        'job_id': {'type': 'string', 'description': 'The job id from list_week_jobs, for example "w3".'},
-      },
-      ['job_id'],
-    ),
-    'crew_unavailable': (
-      '[needs Confirm] A crew cannot work on a day. The week is planned again if it has jobs.',
-      {
-        'crew': {'type': 'string', 'description': 'Crew name like "Crew 2", or the lead\'s name.'},
         'date': _date,
+        'people': {
+          'type': 'array',
+          'items': {'type': 'string'},
+          'description': 'Two technician names from the system message, only if the user named them.',
+        },
       },
-      ['crew', 'date'],
+      ['task_id', 'site_id', 'date'],
     ),
-    'plan_week': ('The planner schedules "Jobs this week" over 5 days and gives each job a crew and a safe slot.', {}, []),
-    'assign_plan': (
-      '[needs Confirm] Sends the planned week to the crews: every scheduled job shows in that crew\'s My jobs. Plan the week first.',
-      {},
-      [],
+    'unassign_job': (
+      '[needs Confirm] Removes a job and its pair of technicians. Get the job_id from list_jobs first.',
+      {'job_id': {'type': 'string', 'description': 'A job_id from list_jobs.'}},
+      ['job_id'],
     ),
   };
   return [
@@ -293,7 +289,7 @@ List<Map<String, dynamic>> chatToolSpecs(List<String> names, {required List<Stri
   ];
 }
 
-/// "check_weather(site_id, task_id, date?, start_utc?): description" lines,
+/// "check_weather(site_id, task_id, date?, start_time?): description" lines,
 /// for the photo prompt (no tool calling there).
 String toolHelpLines(List<Map<String, dynamic>> specs) => [
       for (final s in specs)
@@ -319,9 +315,9 @@ String photoTurnPrompt(
   required String history,
   required String userText,
 }) {
-  final photo = c.manager ? 'call draft_job with the repair task' : 'call report_damage';
+  final photo = c.manager ? 'call schedule_job with the repair task (ask for the day if missing)' : 'call report_damage';
   return '''
-You are the WeDriGo assistant on the phone of a wind turbine ${c.manager ? 'site manager' : 'technician in ${c.crew ?? 'a crew'}'}.
+You are the WeDriGo assistant on the phone of a wind turbine ${c.manager ? 'site manager' : 'technician'}.
 Reply with JSON only: {"say": string, "tool": string or null, "args": object}
 Rules:
 - You never decide whether work is safe. Go, No-Go, weather windows and "be down by" come only from the tools. Never guess them.
@@ -331,10 +327,10 @@ Rules:
 - Only for a weather check or a job: if the site or task is missing, ask in "say" and use tool null.
 - Dates: for today, tomorrow or a weekday, copy the date from this list. Never compute it.
 ${[for (var i = 0; i < 8; i++) isoDay(c.today.add(Duration(days: i)))].join(', ')} (the first is today).
-Working hours $workingHoursText. Times as HH:MM UTC.
+Working hours 08:00 to 17:00. Times as HH:MM local time.
 Site ids: ${c.sites}
 Task ids: ${c.tasks}
-${c.manager && c.crews.isNotEmpty ? 'Crews: ${c.crews.join(', ')}\n' : ''}Tools:
+${c.manager && c.crews.isNotEmpty ? 'Technicians: ${c.crews.join(', ')}\n' : ''}Tools:
 $toolHelp
 ${history.isEmpty ? '' : 'Chat so far:\n$history\n'}User: ${userText.isEmpty ? '(photo)' : userText} [photo attached]
 JSON:''';

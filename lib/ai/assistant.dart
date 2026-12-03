@@ -153,6 +153,11 @@ Future<AiText> _translate(String text, AiLanguage language) async {
   }
 }
 
+/// [text] in [language], translated by the AI. Returns the English text
+/// when the AI is not connected or the translation changed a time or a
+/// decision word.
+Future<AiText> translateText(String text, AiLanguage language) => _translate(text, language);
+
 /// AI rewrite of the rule-based reason. Falls back to the rule text when
 /// the AI is unavailable, the reply states a different decision, or it
 /// names a time or day that is not in the facts.
@@ -223,6 +228,7 @@ final RegExp _earliestQuestion = RegExp(
 
 /// A computed answer to "can I move it to Thursday?" or "what is the
 /// earliest window?", built only from [outlook]. Null for other questions.
+/// Times are the site's local time, like everywhere else in the app.
 String? whatIfAnswer(String question, Assessment a, List<DayOutlook> outlook) {
   if (outlook.isEmpty) return null;
   final need = '${describeNeed(a)} continuous window';

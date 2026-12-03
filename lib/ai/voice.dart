@@ -20,7 +20,10 @@ const _sampleRate = 16000;
 const _bytesPerSecond = _sampleRate * 2;
 
 class VoiceInput {
-  final _recorder = AudioRecorder();
+  /// Made on first use: the chat screen is built in the background with the
+  /// other tabs, and the recorder plugin should only start when the mic is used.
+  AudioRecorder? _recorderOrNull;
+  AudioRecorder get _recorder => _recorderOrNull ??= AudioRecorder();
   StreamSubscription<Uint8List>? _sub;
   bool _paused = false;
 
@@ -127,7 +130,7 @@ class VoiceInput {
     _sub = null;
     await sub?.cancel();
     try {
-      await _recorder.stop();
+      await _recorderOrNull?.stop();
     } on Object {
       // Not recording.
     }
@@ -135,7 +138,7 @@ class VoiceInput {
 
   Future<void> dispose() async {
     await stop();
-    await _recorder.dispose();
+    await _recorderOrNull?.dispose();
   }
 
   static double _rms(Uint8List bytes) {

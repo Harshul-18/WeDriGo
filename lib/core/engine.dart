@@ -1,3 +1,4 @@
+import 'format.dart';
 import 'rules.dart';
 import 'weather.dart';
 
@@ -14,6 +15,12 @@ enum Decision {
 }
 
 const Duration forecastStep = Duration(minutes: 10);
+
+/// Manager's nearby weather check: task start and end times at least this
+/// long after the forecast download also need [managerWeatherBuffer] of
+/// clear weather around them. Earlier times get only the normal check.
+const Duration managerForecastLeadTime = Duration(hours: 6);
+const Duration managerWeatherBuffer = Duration(hours: 4);
 
 /// Rounds [time] up to the next 10-minute forecast step.
 DateTime alignToStep(DateTime time) {
@@ -44,12 +51,13 @@ class StepCheck {
   bool get ok => breaches.isEmpty;
 }
 
-/// Checks every limit of [task] in one step.
-StepCheck checkStep(WeatherRow row, TaskRule task) {
+/// Checks every limit of [task] in one step. [alpha] below 1 tightens wind
+/// limits for forecasts further ahead.
+StepCheck checkStep(WeatherRow row, TaskRule task, {double alpha = 1}) {
   final breaches = <LimitBreach>[];
   for (final limit in task.limits) {
     final value = limit.valueIn(row.values);
-    if (value == null || !limit.isSatisfied(value)) {
+    if (value == null || !limit.isSatisfied(value, alpha: alpha)) {
       breaches.add(LimitBreach(limit, value));
     }
   }
@@ -66,6 +74,249 @@ class TimeSlot {
 
   bool overlaps(TimeSlot other) =>
       start.isBefore(other.end) && other.start.isBefore(end);
+}
+
+enum BufferStatus {
+  /// No limit breaks in the checked buffer.
+  clear,
+
+  /// A limit breaks within the buffer: the slot is No-Go.
+  breached,
+
+  /// No limit breaks, but some steps have no forecast data.
+  unverified,
+}
+
+/// Result of the nearby weather check for one slot.
+class BufferCheck {
+  final TimeSlot slot;
+  final BufferStatus status;
+
+  /// First step in the buffer where a limit breaks.
+  final StepCheck? breach;
+
+  /// First step in the buffer without forecast data.
+  final DateTime? missingAt;
+
+  /// False when the start was before the cutoff, so only the time after the
+  /// end was checked.
+  final bool checkedBefore;
+
+  const BufferCheck(
+    this.slot,
+    this.status, {
+    this.breach,
+    this.missingAt,
+    this.checkedBefore = true,
+  });
+
+  bool get breachBefore => breach != null && breach!.time.isBefore(slot.start);
+}
+
+/// Variables whose limits the nearby weather check ignores: they change
+/// slowly or do not make the hours around a task unsafe. Temperature,
+/// relative humidity, dew point, ice accumulation and visibility; surface
+/// pressure, air density and radiation are not forecast variables yet.
+const Set<String> bufferIgnoredVariables = {
+  't_2m', // temperature
+  'r_50m', 'rh_2m', // relative humidity
+  'd_2m', // dew point
+  'ia_bld1', // icing accumulation
+  'vis', // visibility
+  'heat_index', // heat index (calculated from temperature and humidity)
+};
+
+/// [task] with only the limits the nearby weather check uses.
+TaskRule bufferRule(TaskRule task) => TaskRule(
+      id: task.id,
+      label: task.label,
+      role: task.role,
+      window: task.window,
+      limits: [
+        for (final l in task.limits)
+          if (!bufferIgnoredVariables.contains(l.variable) &&
+              !bufferIgnoredVariables.contains(l.sourceVariable))
+            l,
+      ],
+      settings: task.settings,
+    );
+
+/// Download time plus [managerForecastLeadTime].
+DateTime managerCutoff(DateTime downloadTime) => downloadTime.toUtc().add(managerForecastLeadTime);
+
+/// Ranges [from, to) to check around [slot]: the [managerWeatherBuffer]
+/// before the start when the start is at or after [cutoff], and after the
+/// end when the end is at or after [cutoff]. Both outer edges (start − 4 h,
+/// end + 4 h) are included.
+List<(DateTime, DateTime)> bufferRanges(TimeSlot slot, DateTime cutoff) => [
+      if (!slot.start.isBefore(cutoff)) (slot.start.subtract(managerWeatherBuffer), slot.start),
+      if (!slot.end.isBefore(cutoff))
+        (slot.end, slot.end.add(managerWeatherBuffer).add(forecastStep)),
+    ];
+
+/// Checks the weather within [managerWeatherBuffer] before and after [slot]
+/// (the slot itself is the normal check's job). Only times from [cutoff]
+/// onwards count: a slot that starts before it is checked after its end only,
+/// and a slot that ends before it is not checked at all.
+BufferCheck checkSlotBuffer({
+  required Map<DateTime, WeatherRow> rowsByTime,
+  required TaskRule task,
+  required TimeSlot slot,
+  required DateTime cutoff,
+}) {
+  final ranges = bufferRanges(slot, cutoff);
+  DateTime? missingAt;
+  for (final (from, to) in ranges) {
+    for (var t = alignToStep(from); t.isBefore(to); t = t.add(forecastStep)) {
+      final row = rowsByTime[t];
+      if (row == null) {
+        missingAt ??= t;
+        continue;
+      }
+      final step = checkStep(row, task);
+      final real = [for (final b in step.breaches) if (b.value != null) b];
+      if (real.isNotEmpty) {
+        return BufferCheck(slot, BufferStatus.breached,
+            breach: StepCheck(t, real), checkedBefore: !slot.start.isBefore(cutoff));
+      }
+      if (!step.ok) missingAt ??= t;
+    }
+  }
+  return BufferCheck(
+    slot,
+    missingAt == null ? BufferStatus.clear : BufferStatus.unverified,
+    missingAt: missingAt,
+    checkedBefore: !slot.start.isBefore(cutoff),
+  );
+}
+
+/// First 10-minute step in [from, to) with no row, or null when all are there.
+DateTime? firstMissingStep(Map<DateTime, WeatherRow> rowsByTime, DateTime from, DateTime to) {
+  for (var t = alignToStep(from); t.isBefore(to); t = t.add(forecastStep)) {
+    if (!rowsByTime.containsKey(t)) return t;
+  }
+  return null;
+}
+
+/// The manager's verdict for one working period with the nearby weather
+/// check: a slot is only usable when every limit holds during it and within
+/// [managerWeatherBuffer] before and after it (see [checkSlotBuffer]).
+///
+/// Go when such a slot starts at [workStart], Delay when one starts later
+/// that day, otherwise No-Go. When the normal check's slot was ruled out,
+/// [Assessment.buffer] says why.
+Assessment assessManagerDay({
+  required List<WeatherRow> rows,
+  required TaskRule task,
+  required Site site,
+  required DateTime workStart,
+  required DateTime workEnd,
+  required Duration required,
+  required DateTime cutoff,
+  bool Function(TimeSlot slot)? nearbyWeatherAllows,
+}) {
+  final normal = checkTask(
+    rows: rows,
+    task: task,
+    site: site,
+    plannedStart: workStart,
+    required: required,
+    periodEnd: workEnd,
+  );
+  final first = normal.workSlot;
+  if (first == null) return normal;
+
+  final rule = task.organiserRule;
+  final nearbyRule = bufferRule(rule);
+  final byTime = {for (final r in rows) r.time: r};
+  final ok = suitableStepTimes(rows, rule);
+
+  BufferCheck? rejected;
+  BufferCheck? chosen;
+  var nearbyWeatherRejected = false;
+  for (var start = first.start;
+      !start.add(required).isAfter(workEnd);
+      start = start.add(forecastStep)) {
+    final slot = TimeSlot(start, start.add(required));
+    var holds = true;
+    for (var t = start; t.isBefore(slot.end); t = t.add(forecastStep)) {
+      if (!ok.contains(t.millisecondsSinceEpoch)) {
+        holds = false;
+        break;
+      }
+    }
+    if (!holds) continue;
+    final check = checkSlotBuffer(rowsByTime: byTime, task: nearbyRule, slot: slot, cutoff: cutoff);
+    if (check.status == BufferStatus.breached) {
+      rejected ??= check;
+      continue;
+    }
+    if (nearbyWeatherAllows != null && !nearbyWeatherAllows(slot)) {
+      nearbyWeatherRejected = true;
+      continue;
+    }
+    chosen = check;
+    break;
+  }
+
+  if (chosen == null && nearbyWeatherRejected && rejected == null) {
+    return Assessment(
+      decision: Decision.noGo,
+      task: normal.task,
+      site: normal.site,
+      plannedStart: normal.plannedStart,
+      required: normal.required,
+      periodEnd: normal.periodEnd,
+      workSlot: null,
+      suitableWindow: null,
+      plannedBreach: normal.plannedBreach,
+      windowEndBreach: normal.windowEndBreach,
+      margins: const [],
+      checks: normal.checks,
+      nearbyWeatherBlocked: true,
+    );
+  }
+
+  if (rejected == null && !nearbyWeatherRejected) {
+    // The normal slot stands; note when the buffer could not be verified.
+    return chosen?.status == BufferStatus.unverified ? normal.withBuffer(chosen!) : normal;
+  }
+
+  final slot = chosen?.slot;
+  TimeSlot? window;
+  StepCheck? windowEndBreach;
+  if (slot != null) {
+    for (final w in suitableWindows(normal.checks)) {
+      if (!w.start.isAfter(slot.start) && !w.end.isBefore(slot.end)) {
+        window = w;
+        break;
+      }
+    }
+    for (final c in normal.checks) {
+      if (window != null && c.time == window.end) {
+        if (!c.ok) windowEndBreach = c;
+        break;
+      }
+    }
+  }
+  return Assessment(
+    decision: slot == null
+        ? Decision.noGo
+        : (slot.start == normal.plannedStart ? Decision.go : Decision.delay),
+    task: normal.task,
+    site: normal.site,
+    plannedStart: normal.plannedStart,
+    required: normal.required,
+    periodEnd: normal.periodEnd,
+    workSlot: slot,
+    suitableWindow: window,
+    plannedBreach: normal.plannedBreach,
+    windowEndBreach: windowEndBreach,
+    margins: slot == null ? const [] : marginsOver(rows, rule, slot),
+    checks: normal.checks,
+    buffer: rejected,
+    nearbyWeatherBlocked: nearbyWeatherRejected && chosen == null,
+  );
 }
 
 List<StepCheck> checkPeriod(
@@ -156,8 +407,22 @@ class Assessment {
   final List<StepCheck> checks;
 
   /// Time to get down after the work, included in the window the task needs.
-  /// Always zero in the decision the app uses ([checkTask]).
   final Duration descent;
+
+  /// The verdict from the organisers' thresholds alone, when WeDriGo's
+  /// extra checks were applied. Null when they were not.
+  final Decision? organiserDecision;
+
+  /// What made the verdict stricter than [organiserDecision].
+  final List<String> tightenedBy;
+
+  /// Manager's nearby weather check: the slot ruled out by a limit breaking
+  /// within 4 h of it, or the chosen slot when its buffer had missing data.
+  /// Null when the check was off or found nothing to report.
+  final BufferCheck? buffer;
+
+  /// Nearby-area weather ruled out every otherwise suitable operation slot.
+  final bool nearbyWeatherBlocked;
 
   const Assessment({
     required this.decision,
@@ -173,10 +438,38 @@ class Assessment {
     required this.margins,
     required this.checks,
     this.descent = Duration.zero,
+    this.organiserDecision,
+    this.tightenedBy = const [],
+    this.buffer,
+    this.nearbyWeatherBlocked = false,
   });
+
+  Assessment withBuffer(BufferCheck check) => Assessment(
+        decision: decision,
+        task: task,
+        site: site,
+        plannedStart: plannedStart,
+        required: required,
+        periodEnd: periodEnd,
+        workSlot: workSlot,
+        suitableWindow: suitableWindow,
+        plannedBreach: plannedBreach,
+        windowEndBreach: windowEndBreach,
+        margins: margins,
+        checks: checks,
+        descent: descent,
+        organiserDecision: organiserDecision,
+        tightenedBy: tightenedBy,
+        buffer: check,
+        nearbyWeatherBlocked: nearbyWeatherBlocked,
+      );
 
   /// Work plus descent: the continuous window the task needs.
   Duration get needed => required + descent;
+
+  /// True when WeDriGo's checks gave a stricter verdict than the organisers'.
+  bool get tightened =>
+      organiserDecision != null && decision.stricterThan(organiserDecision!);
 
   /// Time to be back on the ground: when conditions break, or the end of
   /// work plus descent when they hold.
@@ -194,6 +487,12 @@ class Assessment {
     final window = suitableWindow;
     if (window == null || windowEndBreach == null) return null;
     return window.end.subtract(needed);
+  }
+
+  /// Rope suspension needed against the task's cap, or null without a cap.
+  ({Duration used, Duration cap})? get suspension {
+    final cap = task.settings.maxSuspension;
+    return cap == null ? null : (used: needed, cap: cap);
   }
 
   List<LimitMargin> get tightMargins => [for (final m in margins) if (m.isTight) m];
@@ -237,6 +536,7 @@ Assessment assessTask({
   required Duration required,
   required DateTime periodEnd,
   Duration descent = Duration.zero,
+  bool Function(TimeSlot slot)? slotAllowed,
 }) {
   final start = alignToStep(plannedStart);
   final checks = checkPeriod(rows, task, start, periodEnd);
@@ -245,13 +545,22 @@ Assessment assessTask({
   var decision = Decision.noGo;
   TimeSlot? workSlot;
   TimeSlot? window;
+  var nearbyWeatherRejected = false;
   for (final w in suitableWindows(checks)) {
-    final slotStart = w.start.isAfter(start) ? w.start : start;
-    if (w.end.difference(slotStart) < need) continue;
-    decision = slotStart == start ? Decision.go : Decision.delay;
-    workSlot = TimeSlot(slotStart, slotStart.add(required));
-    window = w;
-    break;
+    var slotStart = w.start.isAfter(start) ? w.start : start;
+    while (!slotStart.add(need).isAfter(w.end)) {
+      final candidate = TimeSlot(slotStart, slotStart.add(required));
+      if (slotAllowed != null && !slotAllowed(candidate)) {
+        nearbyWeatherRejected = true;
+        slotStart = slotStart.add(forecastStep);
+        continue;
+      }
+      decision = slotStart == start ? Decision.go : Decision.delay;
+      workSlot = candidate;
+      window = w;
+      break;
+    }
+    if (workSlot != null) break;
   }
 
   final plannedEnd = start.add(need);
@@ -288,13 +597,75 @@ Assessment assessTask({
     margins: workSlot == null ? const [] : marginsOver(rows, task, workSlot),
     checks: checks,
     descent: descent,
+    nearbyWeatherBlocked: nearbyWeatherRejected && workSlot == null,
+  );
+}
+
+/// WeDriGo's verdict: the organisers' rule plus checks that can only make
+/// it stricter (gust at hook height, time to get down). The organisers'
+/// verdict and the reason for any difference are kept on the result.
+Assessment assessWithSafety({
+  required List<WeatherRow> rows,
+  required TaskRule task,
+  required Site site,
+  required DateTime plannedStart,
+  required Duration required,
+  required DateTime periodEnd,
+  Duration descent = Duration.zero,
+}) {
+  Assessment run(TaskRule t, Duration d) => assessTask(
+        rows: rows,
+        task: t,
+        site: site,
+        plannedStart: plannedStart,
+        required: required,
+        periodEnd: periodEnd,
+        descent: d,
+      );
+  final full = run(task, descent);
+  final organiser = run(task.organiserRule, Duration.zero).decision;
+  final reasons = <String>[];
+  if (full.decision.stricterThan(organiser)) {
+    if (task.hasExtraChecks && run(task, Duration.zero).decision.stricterThan(organiser)) {
+      final gust = task.limits.firstWhere((l) => l.extra);
+      reasons.add('${gust.label.toLowerCase()} ${gust.limitText}');
+    }
+    if (descent > Duration.zero &&
+        run(task.organiserRule, descent).decision.stricterThan(organiser)) {
+      reasons.add('${formatDuration(descent)} to get down');
+    }
+    if (reasons.isEmpty) {
+      // Only the two checks together tighten it: name both.
+      if (task.hasExtraChecks) {
+        final gust = task.limits.firstWhere((l) => l.extra);
+        reasons.add('${gust.label.toLowerCase()} ${gust.limitText}');
+      }
+      if (descent > Duration.zero) reasons.add('${formatDuration(descent)} to get down');
+    }
+  }
+  return Assessment(
+    decision: full.decision,
+    task: full.task,
+    site: full.site,
+    plannedStart: full.plannedStart,
+    required: full.required,
+    periodEnd: full.periodEnd,
+    workSlot: full.workSlot,
+    suitableWindow: full.suitableWindow,
+    plannedBreach: full.plannedBreach,
+    windowEndBreach: full.windowEndBreach,
+    margins: full.margins,
+    checks: full.checks,
+    descent: descent,
+    organiserDecision: organiser,
+    tightenedBy: reasons,
   );
 }
 
 /// Times (epoch ms) of the steps where every limit of [task] holds.
-Set<int> suitableStepTimes(List<WeatherRow> rows, TaskRule task) => {
+Set<int> suitableStepTimes(List<WeatherRow> rows, TaskRule task, {double alpha = 1}) => {
       for (final r in rows)
-        if (checkStep(r, task).ok) r.time.millisecondsSinceEpoch,
+        if (checkStep(r, task, alpha: alpha).ok) r.time.millisecondsSinceEpoch,
     };
 
 /// Earliest continuous slot of [required] in [from, to] that avoids [busy].
@@ -325,9 +696,10 @@ TimeSlot? earliestSlot({
 
 class PlanJob {
   final TaskRule task;
-  final String crew;
+  /// Who does it: a person's name today; a group would work the same way.
+  final String assignee;
 
-  const PlanJob(this.task, this.crew);
+  const PlanJob(this.task, this.assignee);
 }
 
 class PlannedJob {
@@ -337,7 +709,7 @@ class PlannedJob {
   /// Assigned slot, or null when the job does not fit.
   final TimeSlot? slot;
 
-  /// Earliest slot the weather allows, ignoring the crew's other jobs.
+  /// Earliest slot the weather allows, ignoring the assignee's other jobs.
   final TimeSlot? weatherSlot;
 
   const PlannedJob(this.job, this.required, this.slot, this.weatherSlot);
@@ -345,9 +717,9 @@ class PlannedJob {
 
 /// Places each job in the earliest suitable slot inside working hours.
 ///
-/// Longer jobs are placed first, and one crew never gets two overlapping
+/// Longer jobs are placed first, and one assignee never gets two overlapping
 /// jobs. Whole-working-period tasks (site access) check the period only and
-/// do not occupy the crew.
+/// do not occupy the assignee.
 List<PlannedJob> planDay({
   required List<WeatherRow> rows,
   required List<PlanJob> jobs,
@@ -370,7 +742,7 @@ List<PlannedJob> planDay({
   for (final i in order) {
     final job = jobs[i];
     final ok = okByTask.putIfAbsent(job.task.id, () => suitableStepTimes(rows, job.task));
-    final crew = job.crew.trim().toLowerCase();
+    final who = job.assignee.trim().toLowerCase();
     weatherSlots[i] = earliestSlot(
       okTimes: ok,
       from: workStart,
@@ -382,10 +754,10 @@ List<PlannedJob> planDay({
       from: workStart,
       to: workEnd,
       required: requiredFor(job),
-      busy: busy[crew] ?? const [],
+      busy: busy[who] ?? const [],
     );
     if (slot != null && !job.task.coversWorkingPeriod) {
-      (busy[crew] ??= []).add(slot);
+      (busy[who] ??= []).add(slot);
     }
     slots[i] = slot;
   }
@@ -404,10 +776,29 @@ class DayOutlook {
   /// True for a day outside the assessed days, so nothing is known about it.
   final bool outside;
 
-  const DayOutlook(this.day, this.plannedStart, this.earliest, {this.outside = false});
+  /// Margin applied to wind limits for this day (1 = none).
+  final double alpha;
+
+  /// True when the day passes the limits but not with the lead-time margin:
+  /// a Tentative Go, to re-check at the next forecast run.
+  final bool tentative;
+
+  const DayOutlook(
+    this.day,
+    this.plannedStart,
+    this.earliest, {
+    this.outside = false,
+    this.alpha = 1,
+    this.tentative = false,
+  });
 
   bool get plannedTimeSuitable => earliest != null && earliest!.start == plannedStart;
 }
+
+/// Lead-time margin for the manager's 7-day view, inspired by the DNV
+/// alpha factor: day 1 none, days 2–3 wind limits × 0.9, days 4–7 × 0.8.
+/// Illustrative values, set per site in a deployment.
+double managerAlpha(int dayIndex) => dayIndex == 0 ? 1 : (dayIndex <= 2 ? 0.9 : 0.8);
 
 /// For each day, the earliest slot of [required] between the two offsets
 /// from midnight UTC.
@@ -419,15 +810,25 @@ List<DayOutlook> dayOutlook({
   required Duration startOffset,
   required Duration endOffset,
   required Duration required,
+  double Function(int dayIndex)? alphaForDay,
 }) {
   final ok = suitableStepTimes(rows, task);
+  final strictByAlpha = <double, Set<int>>{};
   final outlook = <DayOutlook>[];
   for (var d = 0; d < days; d++) {
     final day = firstDay.add(Duration(days: d));
     final start = alignToStep(day.add(startOffset));
     final end = day.add(endOffset);
     final earliest = earliestSlot(okTimes: ok, from: start, to: end, required: required);
-    outlook.add(DayOutlook(day, start, earliest));
+    final alpha = alphaForDay?.call(d) ?? 1;
+    var tentative = false;
+    if (alpha < 1 && earliest != null) {
+      final strictOk =
+          strictByAlpha.putIfAbsent(alpha, () => suitableStepTimes(rows, task, alpha: alpha));
+      final strict = earliestSlot(okTimes: strictOk, from: start, to: end, required: required);
+      tentative = strict == null || strict.start != earliest.start;
+    }
+    outlook.add(DayOutlook(day, start, earliest, alpha: alpha, tentative: tentative));
   }
   return outlook;
 }
@@ -436,7 +837,9 @@ List<DayOutlook> dayOutlook({
 // The decision the app uses.
 //
 // Only the organisers' limits from assets/thresholds.csv decide Go, Delay or
-// No-Go. The time to get down only sets the climb-down alarm.
+// No-Go. WeDriGo's stricter checks above (time to get down added to the
+// window, gust at hook height) are kept in the code but not used here. The
+// time to get down only sets the climb-down alarm.
 // ---------------------------------------------------------------------------
 
 /// Go, Delay or No-Go under the organisers' rule:
@@ -451,18 +854,105 @@ Assessment checkTask({
   required DateTime plannedStart,
   required Duration required,
   required DateTime periodEnd,
+  bool Function(TimeSlot slot)? slotAllowed,
 }) =>
     assessTask(
       rows: rows,
-      task: task,
+      task: task.organiserRule,
       site: site,
       plannedStart: plannedStart,
       required: required,
       periodEnd: periodEnd,
+      slotAllowed: slotAllowed,
     );
 
+// ---------------------------------------------------------------------------
+// Yellow warning.
+//
+// A limit that breaks shortly before or after the planned work, far enough
+// ahead that the forecast may still move. It never changes Go, Delay or
+// No-Go. The 4 h margin and 6 h lead time come from a study of weather
+// fronts in Australia: a first estimate, not a standard.
+// ---------------------------------------------------------------------------
+
+/// How far before the planned start and after the planned end is watched.
+const Duration yellowWarningMargin = Duration(hours: 4);
+
+/// Only forecast steps at least this long after the check count.
+const Duration yellowWarningLeadTime = Duration(hours: 6);
+
+/// The first step from [yellowWarningMargin] before [plannedStart] to
+/// [yellowWarningMargin] after the planned end where a limit of [task] is
+/// exceeded, counting only steps at least [yellowWarningLeadTime] after
+/// [now]. Uses the organisers' limits, like [checkTask]. A missing value is
+/// not counted as exceeded. Null when no step qualifies.
+StepCheck? yellowWarningStep({
+  required List<WeatherRow> rows,
+  required TaskRule task,
+  required DateTime plannedStart,
+  required Duration required,
+  required DateTime now,
+}) {
+  final from = plannedStart.subtract(yellowWarningMargin);
+  final to = plannedStart.add(required).add(yellowWarningMargin);
+  final earliest = now.toUtc().add(yellowWarningLeadTime);
+  final limits = task.organiserRule.limits;
+  for (final row in rows) {
+    if (row.time.isBefore(earliest) || row.time.isBefore(from) || row.time.isAfter(to)) continue;
+    final breaches = <LimitBreach>[];
+    for (final limit in limits) {
+      final value = limit.valueIn(row.values);
+      if (value != null && !limit.isSatisfied(value)) breaches.add(LimitBreach(limit, value));
+    }
+    if (breaches.isNotEmpty) return StepCheck(row.time, breaches);
+  }
+  return null;
+}
+
+/// The first step within [yellowWarningMargin] after [slot] ends where an
+/// organiser limit of [task] breaks, or null. For the manager's week: a Go
+/// that ends just before a storm still counts as Go, but the screen says so.
+/// Information only; it never changes the verdict.
+StepCheck? weatherTurnAfter({
+  required List<WeatherRow> rows,
+  required TaskRule task,
+  required TimeSlot slot,
+}) {
+  final to = slot.end.add(yellowWarningMargin);
+  final limits = task.organiserRule.limits;
+  for (final row in rows) {
+    if (row.time.isBefore(slot.end) || row.time.isAfter(to)) continue;
+    final breaches = <LimitBreach>[];
+    for (final limit in limits) {
+      final value = limit.valueIn(row.values);
+      if (value != null && !limit.isSatisfied(value)) breaches.add(LimitBreach(limit, value));
+    }
+    if (breaches.isNotEmpty) return StepCheck(row.time, breaches);
+  }
+  return null;
+}
+
+/// The earliest slot of [required] in [from, to] where every organiser limit
+/// of [task] holds, starting at least [yellowWarningLeadTime] after [now].
+TimeSlot? rescheduleSlot({
+  required List<WeatherRow> rows,
+  required TaskRule task,
+  required DateTime from,
+  required DateTime to,
+  required Duration required,
+  required DateTime now,
+}) {
+  final notBefore = now.toUtc().add(yellowWarningLeadTime);
+  return earliestSlot(
+    okTimes: suitableStepTimes(rows, task.organiserRule),
+    from: from.isAfter(notBefore) ? from : notBefore,
+    to: to,
+    required: required,
+  );
+}
+
 extension AssessmentTimes on Assessment {
-  /// The end of the work slot: the crew must be on the ground by then.
+  /// The end of the work slot: the technician must be on the ground by then.
   DateTime? get beDownBy => workSlot?.end;
 
   /// The longest run of suitable weather in the assessed period.
@@ -473,38 +963,4 @@ extension AssessmentTimes on Assessment {
     }
     return longest;
   }
-}
-
-/// Forecast-drift warning for a Go (an idea from Jannis).
-///
-/// Forecasts further ahead can shift by hours, so a limit that breaks
-/// shortly before or after the work could move onto it. This finds the
-/// broken step closest to [work], looking [site.warnAround] either side and
-/// only at forecast points at least [site.warnAfter] after [now] (nearer
-/// forecasts are trusted). Information only: it never changes the decision.
-StepCheck? nearbyBreach({
-  required List<WeatherRow> rows,
-  required TaskRule task,
-  required Site site,
-  required TimeSlot work,
-  required DateTime now,
-}) {
-  final from = work.start.subtract(site.warnAround);
-  final to = work.end.add(site.warnAround);
-  final trustedUntil = now.add(site.warnAfter);
-  StepCheck? closest;
-  Duration? closestGap;
-  for (final row in rows) {
-    final t = row.time;
-    if (t.isBefore(from) || t.isAfter(to) || t.isBefore(trustedUntil)) continue;
-    if (!t.isBefore(work.start) && t.isBefore(work.end)) continue; // inside the work: already checked
-    final step = checkStep(row, task);
-    if (step.ok) continue;
-    final gap = t.isBefore(work.start) ? work.start.difference(t) : t.difference(work.end);
-    if (closestGap == null || gap < closestGap) {
-      closest = step;
-      closestGap = gap;
-    }
-  }
-  return closest;
 }

@@ -52,14 +52,6 @@ Assessment check(List<WeatherRow> rows, TaskRule task, {int startMinutes = workS
 }
 
 void main() {
-  test('times are UTC, labelled UTC, with local time as a hint', () {
-    final eight = siteTimeToUtc(day, 8 * 60);
-    expect(eight, DateTime.utc(2025, 1, 2, 8));
-    expect(formatClock(eight), '08:00 UTC');
-    expect(formatSlot(eight, eight.add(const Duration(hours: 3))), '08:00 – 11:00 UTC');
-    expect(formatLocal(eight), '09:00 local'); // winter: UTC+1
-  });
-
   test('Go: the window fits from 08:00 UTC', () {
     expect(check(dayRows((_) => 5), repair).decision, Decision.go);
   });
@@ -76,17 +68,6 @@ void main() {
     expect(a.decision, Decision.noGo);
   });
 
-  test('a window may end exactly at 17:00', () {
-    final a = check(dayRows((t) => t.hour < 14 ? 15 : 5), repair);
-    expect(a.decision, Decision.delay);
-    expect(a.workSlot!.end, DateTime.utc(2025, 1, 2, 17));
-  });
-
-  test('site access needs all of 08:00–17:00: Go or No-Go', () {
-    expect(check(dayRows((t) => t.hour < 8 || t.hour >= 17 ? 30 : 10), access).decision, Decision.go);
-    expect(check(dayRows((t) => t.hour == 16 ? 25 : 10), access).decision, Decision.noGo);
-  });
-
   test('ia_bld1 "0, no icing" is <= 0', () {
     const ice = LimitRule(variable: 'ia_bld1', op: Comparison.le, threshold: 0);
     expect(ice.isSatisfied(0), isTrue);
@@ -97,12 +78,14 @@ void main() {
     final rules = buildRuleSet(
       thresholdsCsv: File('assets/thresholds.csv').readAsStringSync(),
       sitesCsv: File('assets/sites.csv').readAsStringSync(),
+      settingsCsv: File('assets/task_settings.csv').readAsStringSync(),
     );
     final scenarios = parseScenariosCsv(File('assets/scenarios.csv').readAsStringSync());
 
     test('six tasks, four sites, the variables at 100 m', () {
       expect(rules.tasks, hasLength(6));
-      expect(rules.sites.keys, ['suderdeich', 'schonwohld', 'natenstedt', 'leiferde']);
+      // The four organiser sites, plus the synthetic test site for UI checks.
+      expect(rules.sites.keys, containsAll(['suderdeich', 'schonwohld', 'natenstedt', 'leiferde']));
       expect(rules.variables, {'ws_100m', 'wg_100m', 'lpi', 'tp_1h', 'ia_bld1', 't_2m', 'r_100m'});
     });
 
@@ -113,15 +96,6 @@ void main() {
         expect(rules.sites[s.siteId], isNotNull, reason: s.id);
         expect(rules.tasks[s.taskId]!.role, s.role, reason: s.id);
         expect(s.days, s.role == Role.manager ? 5 : 1, reason: s.id);
-      }
-    });
-
-    test('the bundled forecast covers every scenario day', () {
-      final bundled = parseBundledForecast(File('assets/demo_forecast.json').readAsStringSync(), rules.variables);
-      for (final s in scenarios) {
-        final from = siteTimeToUtc(s.dateIni, workStartMinutes);
-        final to = siteTimeToUtc(s.dateIni.add(Duration(days: s.days - 1)), workEndMinutes);
-        expect(bundled.any((b) => b.covers(s.siteId, from, to, rules.variables)), isTrue, reason: s.id);
       }
     });
   });

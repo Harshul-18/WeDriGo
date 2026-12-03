@@ -20,7 +20,8 @@ String _asset(String name) => File('assets/$name').readAsStringSync();
 
 Map<String, dynamic> _serverBody({String? sites}) => {
       'thresholdsCsv': _asset('thresholds.csv'),
-      'sitesCsv': sites ?? _asset('sites.csv').replaceFirst('Suderdeich', 'Suderdeich (server)'),
+      'sitesCsv': sites ?? _asset('sites.csv').replaceFirst('\nsuderdeich,Suderdeich,', '\nsuderdeich,Suderdeich (server),'),
+      'taskSettingsCsv': _asset('task_settings.csv'),
       'weatherEndpoint': 'https://example.test/forecast',
       'version': 'abcd1234',
     };

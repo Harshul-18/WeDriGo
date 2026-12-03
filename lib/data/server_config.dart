@@ -21,10 +21,11 @@ Map<String, String> get serverHeaders =>
 
 enum ConfigSource { server, saved, bundled }
 
-/// The settings the app runs on: the CSV files and the weather API.
+/// The settings the app runs on: the three CSV files and the weather API.
 class AppConfig {
   final String thresholdsCsv;
   final String sitesCsv;
+  final String taskSettingsCsv;
   final String weatherEndpoint;
   final String version;
   final ConfigSource source;
@@ -35,6 +36,7 @@ class AppConfig {
   const AppConfig({
     required this.thresholdsCsv,
     required this.sitesCsv,
+    required this.taskSettingsCsv,
     required this.weatherEndpoint,
     required this.version,
     required this.source,
@@ -55,6 +57,7 @@ class AppConfig {
     final rules = buildRuleSet(
       thresholdsCsv: thresholdsCsv,
       sitesCsv: sitesCsv,
+      settingsCsv: taskSettingsCsv,
     );
     final note = label;
     return note == null ? rules : rules.withNote(note);
@@ -63,6 +66,7 @@ class AppConfig {
   Map<String, dynamic> toJson() => {
         'thresholdsCsv': thresholdsCsv,
         'sitesCsv': sitesCsv,
+        'taskSettingsCsv': taskSettingsCsv,
         'weatherEndpoint': weatherEndpoint,
         'version': version,
         'fetchedAt': fetchedAt?.toIso8601String(),
@@ -71,6 +75,7 @@ class AppConfig {
   factory AppConfig.fromJson(Map<String, dynamic> json, ConfigSource source) => AppConfig(
         thresholdsCsv: json['thresholdsCsv'] as String,
         sitesCsv: json['sitesCsv'] as String,
+        taskSettingsCsv: json['taskSettingsCsv'] as String,
         weatherEndpoint: (json['weatherEndpoint'] as String).trim(),
         version: json['version'] as String? ?? '?',
         source: source,
@@ -129,6 +134,7 @@ Future<AppConfig> loadAppConfig({
   return AppConfig(
     thresholdsCsv: await assets.loadString('assets/thresholds.csv'),
     sitesCsv: await assets.loadString('assets/sites.csv'),
+    taskSettingsCsv: await assets.loadString('assets/task_settings.csv'),
     weatherEndpoint: defaultWeatherEndpoint,
     version: 'built-in',
     source: ConfigSource.bundled,

@@ -1,28 +1,25 @@
-import 'dart:async';
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../ai/ai_tasks.dart';
+import '../../ai/assistant.dart' show AiLanguage, AiText, translateText;
 import '../../ai/interfaces.dart';
-import '../../ai/on_device_ai.dart';
-import '../../ai/prompts.dart';
-import '../../ai/voice.dart';
-import '../../core/config.dart';
+import '../../core/calendar_export.dart';
 import '../../core/engine.dart';
-import '../../core/explain.dart';
+import '../../core/explain.dart' show describeRegionWarning, describeStep;
 import '../../core/format.dart';
-import '../../core/i18n.dart';
-import '../../data/people.dart';
+import '../../core/reason_rows.dart';
+import '../../core/weather.dart' show WeatherRow;
+import '../../data/repositories.dart' show AssignedJob;
 import '../../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/basics.dart';
 import '../widgets/buttons.dart';
 import '../widgets/timeline_bar.dart';
+import '../platform/save_file.dart';
 import '../widgets/verdict.dart';
-import 'assign_crew_sheet.dart';
-import 'plan_screen.dart' show forecastLine;
+import 'assign_sheet.dart';
+import 'plan_parts.dart' show WorkStatus, sourceNote;
+import 'plan_screen.dart' show needsText;
 
 /// Writes the "Why" text. Rule-based for now; an AI version can replace it.
 const ExplanationProvider explanations = RuleExplanation();
@@ -31,247 +28,441 @@ const ExplanationProvider explanations = RuleExplanation();
 /// the verdict and window, the reason, and a timeline.
 ///
 /// The technician sees "Start task"; the manager (day detail) sees
-/// "Assign to a crew".
+/// "Assign to a technician".
 class ResultScreen extends StatefulWidget {
   final CheckResult result;
   final bool forManager;
   final String backLabel;
 
-  /// Buttons in place of "Assign to a crew" (the week planner's job detail).
-  final Widget? actions;
+  /// Manager's day: a limit that breaks within 4 h after the work slot.
+  final StepCheck? turn;
 
-  const ResultScreen({super.key, required this.result, this.forManager = false, this.backLabel = 'Plan', this.actions});
+  const ResultScreen({
+    super.key,
+    required this.result,
+    this.forManager = false,
+    this.backLabel = 'Plan',
+    this.turn,
+  });
 
   @override
   State<ResultScreen> createState() => _ResultScreenState();
 }
 
 class _ResultScreenState extends State<ResultScreen> {
-  final _volume = VolumeUpPress();
-  final _mic = VoiceInput();
-  final _speaker = Speaker();
-  late final OnDeviceAi _ai;
+  final _volume = VolumeButtonHold();
   bool _starting = false;
-  bool _searching = false;
+  bool _rechecking = false;
+  bool _savingLater = false;
 
-  /// Seconds left in the 2-minute listening window (0 = not listening).
-  int _listenLeft = 0;
-  Timer? _listenTimer;
-  bool _voiceOff = false;
-  bool _hearing = false;
+  /// The "Why" text in the chosen language, and the language it was made for.
+  Future<AiText>? _why;
+  AiLanguage? _whyLanguage;
 
-  /// Seconds left to undo after a start (0 = no undo shown).
-  int _undoLeft = 0;
-  Timer? _undoTimer;
+  /// The day as checked; its verdict stays on the banner.
+  Assessment get checked => widget.result.assessment;
 
-  Assessment get a => widget.result.assessment;
+  /// The manager dragged the work slot: the day checked again from that
+  /// start. Null while the slot is where the check put it.
+  Assessment? _moved;
 
-  bool get _canStart => !widget.forManager && a.decision != Decision.noGo;
+  /// False while the dragged slot sits where a limit breaks.
+  bool _movedOk = true;
+
+  /// What the slot, reasons, limit table and Assign use.
+  Assessment get a => _moved ?? checked;
+
+  /// The manager can move a slot that is shorter than the working hours.
+  bool get _canMoveSlot =>
+      widget.forManager &&
+      checked.workSlot != null &&
+      _latestStart.isAfter(checked.plannedStart);
+
+  DateTime get _latestStart => checked.periodEnd.subtract(checked.required);
+
+  /// The day checked from [start]: Go when every limit holds from there.
+  Assessment _checkFrom(DateTime start) => checkTask(
+    rows: widget.result.snapshot.rows,
+    task: checked.task,
+    site: checked.site,
+    plannedStart: start,
+    required: checked.required,
+    periodEnd: checked.periodEnd,
+  );
+
+  void _dragSlot(DateTime start) {
+    final at = _checkFrom(start);
+    setState(() {
+      _moved = start == checked.workSlot!.start ? null : at;
+      _movedOk = at.decision == Decision.go;
+      // Keep the box under the finger even where a limit breaks.
+      if (!_movedOk) _moved = _withSlot(at, start);
+    });
+  }
+
+  /// [at] with its slot put at [start], for drawing the box while dragging.
+  Assessment _withSlot(Assessment at, DateTime start) => Assessment(
+    decision: at.decision,
+    task: at.task,
+    site: at.site,
+    plannedStart: at.plannedStart,
+    required: at.required,
+    periodEnd: at.periodEnd,
+    workSlot: TimeSlot(start, start.add(at.required)),
+    suitableWindow: at.suitableWindow,
+    plannedBreach: at.plannedBreach,
+    windowEndBreach: at.windowEndBreach,
+    margins: at.margins,
+    checks: at.checks,
+    descent: at.descent,
+  );
+
+  /// Let go where a limit breaks: snap to the nearest start where all hold.
+  void _endDrag() {
+    if (_movedOk) return;
+    final wanted = _moved?.workSlot?.start ?? checked.workSlot!.start;
+    DateTime? best;
+    for (
+      var t = checked.plannedStart;
+      !t.isAfter(_latestStart);
+      t = t.add(forecastStep)
+    ) {
+      if (_checkFrom(t).decision != Decision.go) continue;
+      if (best == null ||
+          t.difference(wanted).abs() < best.difference(wanted).abs())
+        best = t;
+    }
+    _dragSlot(best ?? checked.workSlot!.start);
+  }
+
+  /// Weather that turns after the slot: recomputed for a moved slot.
+  StepCheck? get _turn {
+    final moved = _moved;
+    if (moved == null) return widget.turn;
+    if (!widget.forManager || moved.workSlot == null) return null;
+    return weatherTurnAfter(
+      rows: widget.result.snapshot.rows,
+      task: moved.task,
+      slot: moved.workSlot!,
+    );
+  }
+
+  bool get _canStart {
+    if (widget.forManager || a.decision == Decision.noGo) return false;
+    final jobId = widget.result.assignedJobId;
+    if (widget.result.requiresPairedAssignment && jobId == null) return false;
+    return jobId == null || context.read<AppState>().hasTwoTechnicians(jobId);
+  }
 
   @override
   void initState() {
     super.initState();
-    _ai = context.read<AppState>().ai;
-    if (_canStart) {
-      // Hands busy: press volume up to start, or say "start task".
-      _volume.start(_start);
-      WidgetsBinding.instance.addPostFrameCallback((_) => _openVoiceWindow());
-    }
+    // Hands busy: hold a volume button to start.
+    if (_canStart) _volume.start(_start);
   }
 
   @override
   void dispose() {
     _volume.stop();
-    _listenTimer?.cancel();
-    _undoTimer?.cancel();
-    _mic.dispose();
-    _speaker.stop();
-    _ai.unload();
     super.dispose();
-  }
-
-  /// Loads the model and listens for "start task" for 2 minutes.
-  Future<void> _openVoiceWindow() async {
-    if (!_ai.available || !mounted) return;
-    if (!await VoiceInput.askPermission(context)) return;
-    if (!await _ai.ensureLoaded() || !mounted || _starting) return;
-    if (!await _mic.listen(_heard) || !mounted) return;
-    setState(() => _listenLeft = 120);
-    _listenTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (_listenLeft > 1) {
-        setState(() => _listenLeft--);
-      } else {
-        _closeVoice();
-      }
-    });
-  }
-
-  /// Stops the microphone and frees the model's memory.
-  Future<void> _closeVoice() async {
-    _listenTimer?.cancel();
-    if (mounted) {
-      setState(() {
-        _voiceOff = _listenLeft > 0 || _voiceOff;
-        _listenLeft = 0;
-      });
-    }
-    await _mic.stop();
-    await _ai.unload();
-  }
-
-  /// One spoken phrase: keywords first, then the model. Unclear never starts.
-  Future<void> _heard(Uint8List pcm) async {
-    if (_hearing) return;
-    _hearing = true;
-    final text = await _ai.transcribe(pcm);
-    final intent = text == null ? StartIntent.other : await classifyStart(text, _ai);
-    _hearing = false;
-    if (!mounted) return;
-    if (_undoLeft > 0) {
-      if (intent == StartIntent.cancel) _undo();
-    } else if (intent == StartIntent.start) {
-      _start();
-    }
   }
 
   Future<void> _start() async {
     if (_starting) return;
-    setState(() => _starting = true);
-    _volume.stop();
-    _listenTimer?.cancel(); // the mic stays on 10 s more, for "cancel"
     final app = context.read<AppState>();
+    final jobId = widget.result.assignedJobId;
+    if ((widget.result.requiresPairedAssignment && jobId == null) ||
+        (jobId != null && !app.hasTwoTechnicians(jobId))) {
+      await showMessage(
+        context,
+        'Second technician needed',
+        'A second technician must be assigned before this task can start.',
+      );
+      return;
+    }
+    setState(() => _starting = true);
     await app.startTask(widget.result);
-    if (!mounted) return;
-    setState(() {
-      _listenLeft = 0;
-      _undoLeft = 10;
-    });
-    final downBy = formatClock(app.myActive?.phoneDownBy ?? a.workSlot!.end);
-    unawaited(_speaker.say(sayTaskStarted(downBy), mic: _mic));
-    _undoTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (_undoLeft > 1) {
-        setState(() => _undoLeft--);
-      } else {
-        _leave();
-      }
-    });
-  }
-
-  /// After the undo time: voice off, then the active task screen.
-  Future<void> _leave() async {
-    _undoTimer?.cancel();
-    await _mic.stop();
-    await _ai.unload();
     if (!mounted) return;
     // The root now shows the active task screen.
     Navigator.of(context, rootNavigator: true).popUntil((r) => r.isFirst);
   }
 
-  Future<void> _undo() async {
-    _undoTimer?.cancel();
-    await context.read<AppState>().undoStart();
-    await _closeVoice();
-    if (!mounted) return;
-    setState(() {
-      _undoLeft = 0;
-      _starting = false;
-      _voiceOff = true;
-    });
-    _volume.start(_start);
-    unawaited(_speaker.say(sayTaskCancelled));
+  /// The work slot as a calendar file (.ics): Go the planned slot, Delay
+  /// the later safe slot, with the verdict and reasons as at export time.
+  Future<bool> _exportCalendar(AppState app) async {
+    final slot = a.workSlot!;
+    final task = a.task;
+    final site = a.site;
+    final details = <String>[
+      'Work slot: ${formatDayTime(slot.start)}–${formatClock(slot.end)} (local time at the site)',
+      'Site: ${site.label} (${site.lat.toStringAsFixed(4)}, ${site.lon.toStringAsFixed(4)})',
+      'WeDriGo at export: ${WorkStatus.of(a).text}. ${actionLine(a)}',
+      ...reasonRows(a).map((r) => '- $r'),
+      needsText(task),
+    ];
+    final ics = buildIcs(
+      uid: '${task.id}-${icsTime(slot.start)}-${site.id}@wedrigo',
+      start: slot.start,
+      end: slot.end,
+      now: app.clock.now,
+      summary: task.label,
+      location: site.label,
+      geo: (lat: site.lat, lon: site.lon),
+      description: details.join('\n'),
+    );
+    final day = icsTime(slot.start).substring(0, 8);
+    return saveTextFile('wedrigo-${task.id}-$day.ics', ics, 'text/calendar');
   }
 
-  /// No-Go: look at the next 5 days from the same start time.
-  Future<void> _findNextSafeDay() async {
-    setState(() => _searching = true);
-    final next = await context.read<AppState>().findNextSafeDay(widget.result);
+  /// "Start later": asks whether to add it to the calendar too, saves the
+  /// slot to My jobs (and the calendar on yes), then goes back.
+  Future<void> _startLater(AppState app) async {
+    if (_savingLater) return;
+    final slot = a.workSlot!;
+    final calendar = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        key: const ValueKey('start-later-dialog'),
+        backgroundColor: AppColors.card,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppSizes.cardRadius),
+        ),
+        title: const Text(
+          'Save to your calendar too?',
+          style: AppText.headline,
+        ),
+        content: Text(
+          '${a.task.label}, ${formatDayTime(slot.start)}–${formatClock(slot.end)} '
+          'goes to My jobs. You can also add it to your calendar.',
+          style: AppText.body,
+        ),
+        actions: [
+          TextButton(
+            key: const ValueKey('jobs-only'),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(
+              'Only My jobs',
+              style: AppText.headline.copyWith(color: AppColors.secondary),
+            ),
+          ),
+          TextButton(
+            key: const ValueKey('add-to-calendar'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(
+              'Add to calendar',
+              style: AppText.headline.copyWith(color: AppColors.accent),
+            ),
+          ),
+        ],
+      ),
+    );
+    // Tapping outside the dialog cancels.
+    if (calendar == null || !mounted) return;
+    setState(() => _savingLater = true);
+    await app.saveForLater(a);
+    final exported = calendar ? await _exportCalendar(app) : false;
     if (!mounted) return;
-    setState(() => _searching = false);
-    if (next == null) {
-      showMessage(context, 'No safe day found', 'None of the next 5 days has a long enough safe window from this start time.');
-      return;
-    }
-    Navigator.of(context).push(MaterialPageRoute(builder: (_) => ResultScreen(result: next, backLabel: 'No-Go')));
-  }
-
-  /// No-Go: tell the site manager. Simulated: nothing is sent.
-  void _tellManager(AppState app) {
-    final manager = siteManagerOf(app.profile);
-    showMessage(
+    final when = formatDayTime(slot.start);
+    showToast(
       context,
-      t('Message to {name}', {'name': manager.name}),
-      t('No-Go for {task} at {site}, {when}. Please check the week.\n\n(Simulated: nothing is sent in this demo.)', {
-        'task': a.task.label,
-        'site': a.site.label,
-        'when': formatDayTime(a.plannedStart),
-      }),
+      !calendar
+          ? 'Saved to My jobs: ${a.task.label}, $when.'
+          : exported
+          ? 'Saved to My jobs and your calendar: ${a.task.label}, $when.'
+          : 'Saved to My jobs. Calendar export is not available on this device yet.',
+    );
+    Navigator.of(context).maybePop();
+  }
+
+  /// Asks before starting: the task starts now, with the work slot and the
+  /// time to be down. The hands-busy volume hold starts without asking.
+  Future<void> _confirmStart() async {
+    final slot = a.workSlot!;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        key: const ValueKey('confirm-start'),
+        backgroundColor: AppColors.card,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppSizes.cardRadius),
+        ),
+        title: const Text('Start the task now?', style: AppText.headline),
+        content: Text(
+          '${a.task.label} at ${a.site.label}.\n'
+          'Work ${formatSlot(slot.start, slot.end)}, be down by ${formatClock(slot.end)}.',
+          style: AppText.body,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(
+              'Cancel',
+              style: AppText.headline.copyWith(color: AppColors.secondary),
+            ),
+          ),
+          TextButton(
+            key: const ValueKey('confirm-start-button'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(
+              'Start now',
+              style: AppText.headline.copyWith(color: AppColors.accent),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (ok == true && mounted) await _start();
+  }
+
+  /// Checks again at the suggested time and shows that result instead.
+  Future<void> _useSuggestion() async {
+    final slot = widget.result.suggestedSlot;
+    if (slot == null || _rechecking) return;
+    setState(() => _rechecking = true);
+    final app = context.read<AppState>();
+    final navigator = Navigator.of(context);
+    try {
+      final next = await app.useSuggestedSlot(slot);
+      if (!mounted) return;
+      navigator.pushReplacement(
+        MaterialPageRoute(
+          builder: (_) =>
+              ResultScreen(result: next, backLabel: widget.backLabel),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _rechecking = false);
+      showMessage(context, 'Could not check', e.toString());
+    }
+  }
+
+  /// The rule-based reason, translated when another language is chosen.
+  Widget _whyText(AiLanguage language) {
+    final english = explanations.explain(_movedOk ? a : checked);
+    if (language == AiLanguage.english)
+      return Text(english, style: AppText.body);
+    if (_whyLanguage != language) {
+      _whyLanguage = language;
+      _why = translateText(english, language);
+    }
+    return FutureBuilder<AiText>(
+      future: _why,
+      builder: (_, snap) =>
+          Text(snap.data?.text ?? english, style: AppText.body),
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
-    final color = verdictColor(a.decision);
+    final color = verdictColor(checked.decision);
+    // Black on every banner fill: at least 8:1, readable in glare.
+    const onBanner = AppColors.text;
     final slot = a.workSlot;
-    // Amber note on a Go when a limit breaks near the work (never changes the decision).
-    final drift = a.decision == Decision.go
-        ? nearbyBreach(rows: widget.result.snapshot.rows, task: a.task, site: a.site, work: slot!, now: app.clock.now)
-        : null;
-    // What breaks at the planned start, one row per limit.
-    final broken = a.decision == Decision.go ? const <LimitBreach>[] : (a.plannedBreach?.breaches ?? const <LimitBreach>[]);
     final day = siteDay(a.plannedStart);
-    final dayLabel = widget.forManager ? formatDateLong(day) : formatRelativeDay(day, app.clock.today);
+    final dayLabel = widget.forManager
+        ? formatDateLong(day)
+        : formatRelativeDay(day, app.clock.today);
+    final hours = a.periodEnd.difference(a.plannedStart);
+    final assignedJobId = widget.result.assignedJobId;
+    final pairingNeeded =
+        !widget.forManager &&
+        (assignedJobId == null
+            ? widget.result.requiresPairedAssignment
+            : !app.hasTwoTechnicians(assignedJobId));
+    final dayJobs = widget.forManager
+        ? app.jobsFor(a.site.id, a.task.id, day)
+        : const <AssignedJob>[];
+    final needsPartner = dayJobs
+        .where((j) => !app.hasTwoTechnicians(j.id))
+        .firstOrNull;
+    final unassignableJobs = <AssignedJob>[];
+    final seenTeams = <String>{};
+    for (final job in dayJobs) {
+      if ((app.canUnassign(job.id) || app.canUnassignTeam(job.id)) &&
+          seenTeams.add(job.teamKey)) {
+        unassignableJobs.add(job);
+      }
+    }
 
     final String big;
     final String small;
-    switch (a.decision) {
+    // The manager plans the day, so no "be down by" or "not at 09:00": the
+    // planned time is just the start of working hours.
+    final manager = widget.forManager;
+    switch (checked.decision) {
       case Decision.go:
         big = formatSlot(slot!.start, slot.end);
-        small = t('Be down by {time}', {'time': formatClock(slot.end)});
+        small = manager
+            ? 'Work must end by ${formatClock(slot.end)}'
+            : 'Be down by ${formatClock(slot.end)}';
       case Decision.delay:
         big = formatSlot(slot!.start, slot.end);
-        small = t('Not at {start} · down by {end}', {'start': formatClock(a.plannedStart), 'end': formatClock(slot.end)});
+        small = manager
+            ? 'Weather allows a later start · work must end by ${formatClock(slot.end)}'
+            : 'Not at ${formatClock(a.plannedStart)} · down by ${formatClock(slot.end)}';
       case Decision.noGo:
-        big = t('No safe window');
-        small = t('In working hours, {hours}', {'hours': workingHoursText});
+        big = 'No safe window';
+        small = widget.forManager
+            ? 'In working hours'
+            : 'In the next ${hours.inHours} hours';
     }
+    final String shownSmall = _moved != null && slot != null
+        ? (_movedOk
+              ? 'Moved by you · all limits hold · ends ${formatClock(slot.end)}'
+              : 'A limit breaks in this slot')
+        : small;
 
-    // The working hours of that day, 08:00–17:00 UTC.
-    final timelineFrom = siteTimeToUtc(day, workStartMinutes);
-    final timelineTo = siteTimeToUtc(day, workEndMinutes);
+    // The manager sees the whole day; the technician the next 24 hours.
+    final timelineFrom = widget.forManager
+        ? siteTimeToUtc(day, 0)
+        : a.plannedStart;
+    final timelineTo = widget.forManager
+        ? siteTimeToUtc(day.add(const Duration(days: 1)), 0)
+        : a.periodEnd;
 
     return Scaffold(
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      // The banner scrolls with the page, so the reasons and the limit table
+      // get the whole screen once read.
+      body: ListView(
+        padding: EdgeInsets.zero,
         children: [
           // The banner.
           Container(
             decoration: BoxDecoration(
               color: color,
-              borderRadius: const BorderRadius.vertical(bottom: Radius.circular(AppSizes.cardRadius + 6)),
+              borderRadius: const BorderRadius.vertical(
+                bottom: Radius.circular(AppSizes.cardRadius + 6),
+              ),
             ),
-            padding: const EdgeInsets.fromLTRB(AppSizes.page, 0, AppSizes.page, 24),
+            padding: const EdgeInsets.fromLTRB(
+              AppSizes.page,
+              0,
+              AppSizes.page,
+              24,
+            ),
             child: SafeArea(
               bottom: false,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  BackLink(widget.backLabel, color: Colors.white),
+                  BackLink(widget.backLabel, color: onBanner),
                   const SizedBox(height: 8),
                   Text(
                     '${a.task.label} · ${widget.forManager ? '${a.site.label} · ' : ''}$dayLabel',
-                    style: AppText.subhead.copyWith(color: Colors.white),
+                    style: AppText.subhead.copyWith(color: onBanner),
                   ),
                   FittedBox(
                     fit: BoxFit.scaleDown,
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      a.decision.label.toUpperCase(),
-                      style: const TextStyle(
+                      checked.decision.label.toUpperCase(),
+                      style: TextStyle(
                         fontFamily: 'Inter',
                         fontSize: 80,
                         fontWeight: FontWeight.w800,
-                        color: Colors.white,
+                        color: onBanner,
                         height: 1.1,
                       ),
                     ),
@@ -279,22 +470,27 @@ class _ResultScreenState extends State<ResultScreen> {
                   FittedBox(
                     fit: BoxFit.scaleDown,
                     alignment: Alignment.centerLeft,
-                    child: Text(big, style: AppText.largeTitle.copyWith(color: Colors.white, fontSize: 30)),
+                    child: Text(
+                      big,
+                      style: AppText.largeTitle.copyWith(
+                        color: onBanner,
+                        fontSize: 30,
+                      ),
+                    ),
                   ),
                   const SizedBox(height: 2),
-                  Text(small, style: AppText.body.copyWith(color: Colors.white)),
-                  if (slot != null)
-                    Text(
-                      '${formatLocal(slot.start)} – ${formatLocal(slot.end)}',
-                      style: AppText.caption.copyWith(color: Colors.white70),
-                    ),
+                  Text(
+                    shownSmall,
+                    style: AppText.body.copyWith(color: onBanner),
+                  ),
                 ],
               ),
             ),
           ),
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.all(AppSizes.page),
+          Padding(
+            padding: const EdgeInsets.all(AppSizes.page),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Container(
                   padding: const EdgeInsets.fromLTRB(20, 16, 20, 18),
@@ -302,25 +498,54 @@ class _ResultScreenState extends State<ResultScreen> {
                     color: AppColors.card,
                     borderRadius: BorderRadius.circular(AppSizes.cardRadius),
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(t('Why'), style: AppText.footnote),
-                      const SizedBox(height: 6),
-                      Text(explanations.explain(a), style: AppText.body),
-                    ],
-                  ),
+                  child: _whyText(app.language),
                 ),
-                if (drift != null) ...[
+                if (_turn case final turn? when slot != null && _movedOk) ...[
                   const SizedBox(height: 12),
-                  _Note(color: AppColors.delay, icon: Icons.warning_amber_rounded, text: driftText(drift, slot!)),
+                  _WeatherTurnCard(turn: turn, slotEnd: slot.end),
                 ],
-                if (broken.isNotEmpty) ...[
+                if (widget.result.hasYellowWarning) ...[
                   const SizedBox(height: 12),
-                  InsetCard(children: [
-                    for (final b in broken) _LimitRow(breach: b, at: a.plannedBreach!.time),
-                  ]),
+                  _YellowWarningCard(
+                    result: widget.result,
+                    busy: _rechecking,
+                    // Only the technician's own plan can move; a manager's
+                    // job keeps the time it was given.
+                    onUseSuggestion:
+                        widget.forManager || widget.result.assignedJobId != null
+                        ? null
+                        : _useSuggestion,
+                  ),
                 ],
+                if (pairingNeeded)
+                  Container(
+                    key: const ValueKey('second-technician-warning'),
+                    margin: const EdgeInsets.only(top: 12),
+                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 18),
+                    decoration: BoxDecoration(
+                      color: AppColors.warning.withValues(alpha: 0.18),
+                      border: Border.all(color: AppColors.warning, width: 1.5),
+                      borderRadius: BorderRadius.circular(AppSizes.cardRadius),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Second technician needed',
+                          style: AppText.headline.copyWith(
+                            color: AppColors.warningText,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          assignedJobId == null
+                              ? 'A second technician must be assigned before you can start this task.'
+                              : 'A second technician must join this job before you can start.',
+                          style: AppText.body,
+                        ),
+                      ],
+                    ),
+                  ),
                 const SizedBox(height: 16),
                 TimelineBar(
                   rows: widget.result.snapshot.rows,
@@ -328,67 +553,224 @@ class _ResultScreenState extends State<ResultScreen> {
                   from: timelineFrom,
                   to: timelineTo,
                   slot: slot,
-                  startLabel: formatClockShort(timelineFrom),
+                  startLabel: widget.forManager ? '00:00' : 'Start',
+                  onSlotDrag: _canMoveSlot ? _dragSlot : null,
+                  onSlotDragEnd: _canMoveSlot ? _endDrag : null,
+                  slotMin: checked.plannedStart,
+                  slotMax: _latestStart,
+                  slotOk: _movedOk,
                 ),
-                const SizedBox(height: 12),
-                Text(
-                  '${t('Green: all limits hold. Amber: close to a limit. Red: a limit breaks. Times are UTC.')} '
-                  '${forecastLine(widget.result.snapshot)}',
-                  style: AppText.caption,
-                ),
+                const SizedBox(height: 16),
+                _LimitTable(a: a, rows: widget.result.snapshot.rows),
+                if (sourceNote(widget.result.snapshot) case final note?) ...[
+                  const SizedBox(height: 12),
+                  Text(note, style: AppText.caption),
+                ],
+                if (widget.result.region?.problemText case final note?) ...[
+                  const SizedBox(height: 12),
+                  Text(note, style: AppText.caption),
+                ],
               ],
             ),
           ),
-          SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(AppSizes.page, 8, AppSizes.page, 8),
-              child: Column(
-                children: [
-                  if (widget.actions != null)
-                    widget.actions!
-                  else if (widget.forManager)
-                    PillButton(
-                      'Assign to a crew',
-                      onPressed: slot == null ? null : () => showAssignCrewSheet(context, a),
-                    )
-                  else if (_undoLeft > 0) ...[
-                    Text(t('Task started. Be down by {time}.', {'time': formatClock(slot!.end)}), style: AppText.headline),
-                    const SizedBox(height: 8),
-                    PillButton(t('Undo ({s} s)', {'s': '$_undoLeft'}), style: PillStyle.tinted, onPressed: _undo),
-                  ] else if (_canStart) ...[
-                    PillButton(t('Start task at {time}', {'time': formatClock(slot!.start)}), busy: _starting, onPressed: _start),
-                    const SizedBox(height: 8),
-                    if (_listenLeft > 0)
-                      Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                        const Icon(Icons.mic, color: AppColors.noGo, size: 18),
-                        const SizedBox(width: 6),
-                        Text(t("Listening… say 'start task'"), style: AppText.footnote),
-                        const SizedBox(width: 8),
-                        Text('${_listenLeft ~/ 60}:${(_listenLeft % 60).toString().padLeft(2, '0')}',
-                            style: AppText.footnote.copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
-                      ])
-                    else if (_voiceOff)
-                      Text(t('Voice is off. Tap Start task or press volume up.'), style: AppText.footnote)
-                    else
-                      Text(t('Hands busy? Press volume up to start.'), style: AppText.footnote),
-                  ] else ...[
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Text(t('Ask your site manager to check the coming days.'), style: AppText.subhead),
+        ],
+      ),
+      // In the bottom bar slot, so a snackbar (Undo) floats above the buttons
+      // instead of covering them.
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSizes.page,
+            8,
+            AppSizes.page,
+            8,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (widget.forManager && slot == null) ...[
+                if (needsPartner != null) ...[
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      'Add a second technician to this job before it can start.',
+                      textAlign: TextAlign.center,
+                      style: AppText.subhead,
                     ),
-                    PillButton('Find the next safe day', busy: _searching, onPressed: _findNextSafeDay),
-                    PillButton(
-                      t('Tell {name}', {'name': siteManagerOf(app.profile).name}),
-                      style: PillStyle.plain,
-                      onPressed: () => _tellManager(app),
+                  ),
+                  PillButton(
+                    'Add another technician',
+                    key: const ValueKey('add-second-technician'),
+                    style: PillStyle.tinted,
+                    onPressed: () => showAssignSheet(
+                      context,
+                      null,
+                      existingJob: needsPartner,
                     ),
-                  ],
-                  const SizedBox(height: 6),
-                  Text(t('WeDriGo checks the weather only.'), style: AppText.footnote),
+                  ),
+                ] else ...[
+                  // No dead grey button: say why, and offer the way on.
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      'Nothing to assign: no safe ${formatDuration(a.required)} window on this day.',
+                      textAlign: TextAlign.center,
+                      style: AppText.subhead,
+                    ),
+                  ),
+                  PillButton(
+                    'Pick another day',
+                    key: const ValueKey('pick-another-day'),
+                    style: PillStyle.tinted,
+                    onPressed: () => Navigator.of(context).maybePop(),
+                  ),
                 ],
+              ] else if (widget.forManager) ...[
+                ToastAnchor(
+                  child: Builder(
+                    builder: (anchor) => PillButton(
+                      needsPartner != null
+                          ? 'Add another technician'
+                          : _moved == null
+                          ? 'Assign to a technician'
+                          : 'Assign ${formatSlot(slot!.start, slot.end)}',
+                      key: const ValueKey('assign-day'),
+                      onPressed: !_movedOk
+                          ? null
+                          : () {
+                              if (needsPartner != null) {
+                                showAssignSheet(
+                                  context,
+                                  null,
+                                  existingJob: needsPartner,
+                                  anchor: anchor,
+                                );
+                              } else {
+                                showAssignSheet(
+                                  context,
+                                  a,
+                                  turn: _turn,
+                                  anchor: anchor,
+                                );
+                              }
+                            },
+                    ),
+                  ),
+                ),
+                for (final j in unassignableJobs)
+                  TextButton.icon(
+                    style: TextButton.styleFrom(
+                      foregroundColor: AppColors.text,
+                      minimumSize: const Size.fromHeight(AppSizes.touch),
+                      textStyle: AppText.headline,
+                    ),
+                    onPressed: () => unassignWithUndo(context, app, j),
+                    icon: const Icon(Icons.undo_rounded),
+                    label: Text(
+                      app.canUnassignTeam(j.id)
+                          ? 'Unassign both technicians'
+                          : 'Unassign ${j.assignee}',
+                    ),
+                  ),
+              ] else if (_canStart || (pairingNeeded && slot != null)) ...[
+                PillButton(
+                  'Start task at ${formatClock(slot!.start)}',
+                  busy: _starting,
+                  color: _canStart ? AppColors.accent : AppColors.grey,
+                  onPressed: _canStart
+                      ? _confirmStart
+                      : () => showMessage(
+                          context,
+                          'Second technician needed',
+                          'Another technician needs to be assigned before you can start.',
+                        ),
+                ),
+              ] else if (pairingNeeded) ...[
+                const SizedBox(height: AppSizes.touch),
+              ] else
+                PillButton(
+                  'Ask ${app.managerName} to check the week',
+                  key: const ValueKey('ask-manager'),
+                  onPressed: () async {
+                    final sent = await app.askManagerToCheckWeek(a);
+                    if (!context.mounted) return;
+                    showToast(
+                      context,
+                      sent
+                          ? 'Sent to ${app.managerName} in WeDriGo. Their job for you will appear in My jobs.'
+                          : 'Already sent. ${app.managerName} has not answered yet.',
+                    );
+                  },
+                ),
+              // Saving an unassigned task to My jobs is safe even when the
+              // pair is incomplete; starting it remains blocked above.
+              if (!widget.forManager &&
+                  widget.result.assignedJobId == null &&
+                  slot != null)
+                TextButton.icon(
+                  key: const ValueKey('start-later'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: AppColors.text,
+                    minimumSize: const Size.fromHeight(AppSizes.touch),
+                    textStyle: AppText.headline,
+                  ),
+                  onPressed: _savingLater ? null : () => _startLater(app),
+                  icon: const Icon(Icons.schedule_rounded),
+                  label: const Text('Start later'),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Manager's day: the weather turns soon after the work slot ends. Yellow,
+/// like the technician's warning; information only.
+class _WeatherTurnCard extends StatelessWidget {
+  final StepCheck turn;
+  final DateTime slotEnd;
+
+  const _WeatherTurnCard({required this.turn, required this.slotEnd});
+
+  @override
+  Widget build(BuildContext context) {
+    final gap = turn.time.difference(slotEnd);
+    final after = gap <= Duration.zero
+        ? 'right after the work ends'
+        : '${formatDuration(gap)} after the work ends';
+    return Container(
+      key: const ValueKey('weather-turn'),
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 18),
+      decoration: BoxDecoration(
+        color: AppColors.warning.withValues(alpha: 0.18),
+        border: Border.all(color: AppColors.warning, width: 1.5),
+        borderRadius: BorderRadius.circular(AppSizes.cardRadius),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const StatusDot(AppColors.warning),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Weather turns at ${formatClock(turn.time)}',
+                  style: AppText.headline.copyWith(
+                    color: AppColors.warningText,
+                  ),
+                ),
               ),
-            ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '${describeStep(turn)[0].toUpperCase()}${describeStep(turn).substring(1)}, $after. '
+            'There is no time to spare: the work must end on time. Check again the day before.',
+            style: AppText.body,
           ),
         ],
       ),
@@ -396,59 +778,255 @@ class _ResultScreenState extends State<ResultScreen> {
   }
 }
 
-/// One broken limit: "Wind gusts  16.3 m/s" over "Limit < 10 m/s · at 08:00".
-class _LimitRow extends StatelessWidget {
-  final LimitBreach breach;
-  final DateTime at;
+/// The yellow warning: a limit breaks within 4 h of the planned work, at
+/// least 6 h after the check, at the site or around it (gusts, rain and
+/// lightning upstream, ice within 25 km), plus the earliest safe slot in the
+/// next 7 days.
+class _YellowWarningCard extends StatelessWidget {
+  final CheckResult result;
+  final bool busy;
 
-  const _LimitRow({required this.breach, required this.at});
+  /// Null hides the button.
+  final VoidCallback? onUseSuggestion;
+
+  const _YellowWarningCard({
+    required this.result,
+    required this.busy,
+    required this.onUseSuggestion,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final v = breach.value;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      child: Row(children: [
-        const Icon(Icons.error_outline, color: AppColors.noGo, size: 22),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(breach.rule.label, style: AppText.headline),
-            Text(t('Limit {limit} · at {time}', {'limit': breach.rule.limitText, 'time': formatClock(at)}), style: AppText.subhead),
-          ]),
-        ),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          decoration: BoxDecoration(color: AppColors.noGo.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(8)),
-          child: Text(
-            v == null ? t('No data') : '${formatNumber(v)}${breach.rule.unitSuffix}',
-            style: AppText.headline.copyWith(color: AppColors.noGo),
+    final step = result.warning;
+    final nearby = result.regionWarnings;
+    final slot = result.suggestedSlot;
+    final String next;
+    if (slot != null) {
+      next = 'Next suitable start: ${formatDayTime(slot.start)}.';
+    } else if (result.suggestionError != null) {
+      next = "We couldn't check for another time just now. Please try again later.";
+    } else {
+      next = 'No suitable start time was found in the coming days.';
+    }
+    return Container(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 18),
+      decoration: BoxDecoration(
+        color: AppColors.warning.withValues(alpha: 0.18),
+        border: Border.all(color: AppColors.warning, width: 1.5),
+        borderRadius: BorderRadius.circular(AppSizes.cardRadius),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const StatusDot(AppColors.warning),
+              const SizedBox(width: 10),
+              Text(
+                'Weather warning',
+                style: AppText.headline.copyWith(color: AppColors.warningText),
+              ),
+            ],
           ),
-        ),
-      ]),
+          const SizedBox(height: 6),
+          if (step != null)
+            Text(
+              'At ${formatDayTime(step.time)}, ${describeStep(step)}.',
+              style: AppText.body,
+            ),
+          for (final w in nearby) ...[
+            if (step != null || w != nearby.first) const SizedBox(height: 4),
+            Text(describeRegionWarning(w), style: AppText.body),
+          ],
+          const SizedBox(height: 4),
+          Text(
+            nearby.isEmpty
+                ? 'That is within ${yellowWarningMargin.inHours} h of the planned work, '
+                      'and the forecast may still change.'
+                : 'That is within ${yellowWarningMargin.inHours} h of the planned work. '
+                      'The forecast may still change, and weather nearby can reach the site.',
+            style: AppText.body,
+          ),
+          const SizedBox(height: 8),
+          Text(next, style: AppText.subhead),
+          if (slot != null && onUseSuggestion != null) ...[
+            const SizedBox(height: 12),
+            PillButton(
+              'Use suggested time',
+              style: PillStyle.tinted,
+              color: AppColors.warningText,
+              busy: busy,
+              onPressed: onUseSuggestion,
+            ),
+          ],
+        ],
+      ),
     );
   }
 }
 
-/// A coloured note card with an icon.
-class _Note extends StatelessWidget {
-  final Color color;
-  final IconData icon;
-  final String text;
+/// Every weather limit of the task over the checked hours: the worst
+/// forecast value next to the limit, and when it breaks. Broken limits come
+/// first, so the reason it is not a Go is at the top.
+class _LimitTable extends StatelessWidget {
+  final Assessment a;
+  final List<WeatherRow> rows;
 
-  const _Note({required this.color, required this.icon, required this.text});
+  const _LimitTable({required this.a, required this.rows});
 
   @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(AppSizes.cardRadius),
-        ),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Icon(icon, color: color),
+  Widget build(BuildContext context) {
+    // With a work slot, the table covers the slot: that is what the verdict
+    // is about. Limits that break later in the period are noted per row.
+    final slot = a.workSlot;
+    final from = slot?.start ?? a.plannedStart;
+    final to = slot?.end ?? a.periodEnd;
+    final all = limitSummaries(a, rows, from: from, to: to);
+    final whole = slot == null
+        ? null
+        : {for (final s in limitSummaries(a, rows)) s.rule: s};
+    final broken = all.where((s) => s.breaks).length;
+    final range = formatSlot(from, to);
+    return Container(
+      key: const ValueKey('limit-table'),
+      decoration: BoxDecoration(
+        color: AppColors.card,
+        border: Border.all(color: AppColors.cardBorder),
+        borderRadius: BorderRadius.circular(AppSizes.cardRadius),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+            child: Text(
+              broken == 0
+                  ? 'All ${all.length} limits hold${slot == null ? '' : ' during the work'}'
+                  : '$broken of ${all.length} limits break${slot == null ? '' : ' during the work'}',
+              style: AppText.title3,
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Text('Worst forecast value, $range', style: AppText.subhead),
+          ),
+          for (var i = 0; i < all.length; i++) ...[
+            if (i > 0)
+              const Divider(
+                height: 0.5,
+                thickness: 0.5,
+                indent: 16,
+                color: AppColors.separator,
+              ),
+            _LimitRow(
+              all[i],
+              range: range,
+              later: whole?[all[i].rule],
+              slotEnd: slot?.end,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _LimitRow extends StatelessWidget {
+  final LimitSummary s;
+
+  /// "09:00–13:00": what the row covers.
+  final String range;
+
+  /// The same limit over the whole checked period, to mention a break after
+  /// the work slot (ending at [slotEnd]).
+  final LimitSummary? later;
+  final DateTime? slotEnd;
+
+  const _LimitRow(this.s, {required this.range, this.later, this.slotEnd});
+
+  @override
+  Widget build(BuildContext context) {
+    final r = s.rule;
+    final (IconData icon, Color color, Color fill) = s.breaks
+        ? (Icons.cancel_rounded, AppColors.noGoIcon, AppColors.noGoFill)
+        : s.tight
+        ? (Icons.warning_rounded, AppColors.delayIcon, AppColors.delayFill)
+        : (Icons.check_circle_rounded, AppColors.goIcon, AppColors.goTint);
+    final value = s.worst == null
+        ? '–'
+        : '${formatNumber(s.worst!)}${r.unitShown}';
+    final String detail;
+    if (s.worst == null) {
+      detail = 'No forecast value';
+    } else if (s.breaks) {
+      final from = formatClock(s.firstBreak!);
+      final to = formatClock(s.lastBreak!.add(forecastStep));
+      detail =
+          '${s.breakWord[0].toUpperCase()}${s.breakWord.substring(1)} $from–$to'
+          '${s.broken < s.lastBreak!.add(forecastStep).difference(s.firstBreak!) ? ' (on and off, ${formatDuration(s.broken)})' : ''}';
+    } else {
+      final base = s.tight
+          ? 'Close to the limit at ${formatClock(s.worstTime!)}'
+          : 'Holds $range';
+      final l = later;
+      final end = slotEnd;
+      // Breaks after the work: say when, so "holds" is not read as all day.
+      final first = l?.firstBreak;
+      final after = end != null && first != null && !first.isBefore(end)
+          ? first
+          : null;
+      detail = after == null
+          ? base
+          : '$base · ${s.breakWord} from ${formatClock(after)}';
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, color: color, size: 24),
           const SizedBox(width: 12),
-          Expanded(child: Text(text, style: AppText.callout)),
-        ]),
-      );
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(r.label, style: AppText.headline),
+                Text(
+                  detail,
+                  style: AppText.subhead.copyWith(
+                    color: s.breaks ? AppColors.text : null,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                decoration: BoxDecoration(
+                  color: fill,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  value,
+                  style: AppText.headline.copyWith(
+                    fontWeight: FontWeight.w800,
+                    fontFeatures: tabularFigures,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                'limit ${r.limitShown}',
+                style: AppText.subhead.copyWith(fontFeatures: tabularFigures),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 }

@@ -13,6 +13,7 @@ void main() {
   final rules = buildRuleSet(
     thresholdsCsv: File('assets/thresholds.csv').readAsStringSync(),
     sitesCsv: File('assets/sites.csv').readAsStringSync(),
+    settingsCsv: File('assets/task_settings.csv').readAsStringSync(),
   );
 
   test('prompt lists every site and task, a calendar and examples', () {

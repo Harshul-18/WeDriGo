@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
-import '../../core/i18n.dart';
 
 /// Options on a light grey track; the selected one sits on a white thumb.
 class SegmentedControl<T> extends StatelessWidget {
@@ -49,7 +48,7 @@ class SegmentedControl<T> extends StatelessWidget {
                         )
                       : null,
                   child: Text(
-                    t(label(v)),
+                    label(v),
                     style: AppText.footnote.copyWith(
                       color: AppColors.text,
                       fontWeight: v == selected ? FontWeight.w600 : FontWeight.w500,

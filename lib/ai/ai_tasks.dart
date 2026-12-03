@@ -37,7 +37,7 @@ int? startOrNull(Object? v) {
 String siteList(RuleSet rules) => [for (final s in rules.sites.values) '${s.id} (${s.label})'].join(', ');
 
 String taskList(Iterable<TaskRule> tasks) =>
-    [for (final t in tasks) '${t.id} (${t.name}, ${t.window == null ? 'whole working period' : formatDuration(t.window!)})'].join(', ');
+    [for (final t in tasks) '${t.id} (${t.label}, ${t.window == null ? 'whole working period' : formatDuration(t.window!)})'].join(', ');
 
 String isoDay(DateTime d) =>
     '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')} (${formatWeekday(d)})';

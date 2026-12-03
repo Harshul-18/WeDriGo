@@ -9,72 +9,163 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// The crews a manager can assign work to.
-const List<String> crewNames = ['Crew 1', 'Crew 2', 'Crew 3'];
+import '../core/rules.dart' show Role;
 
-/// The user of this phone.
+/// The user of this phone: one person with one role.
+///
+/// A technician also names their site manager. Jobs and check-ins belong to
+/// one person (by name). Groups of people could be added later as another
+/// kind of assignee; nothing here assumes there are none.
 class Profile {
   final String name;
-  final String crew;
   final String phone;
-  final String supervisorPhone;
+  final Role role;
 
-  /// Names the user typed in: their site manager, and the lead of each crew.
+  /// Technician only: the site manager they report to. Empty for a manager.
   final String managerName;
-  final Map<String, String> crewLeads;
-
-  /// Time to get down. Sets the climb-down alarm; never changes a decision.
-  final int descentMinutes;
+  final String managerPhone;
 
   const Profile({
     required this.name,
-    required this.crew,
     required this.phone,
-    required this.supervisorPhone,
-    required this.descentMinutes,
-    this.managerName = 'Anna Becker',
-    this.crewLeads = const {'Crew 1': 'Jonas Weber', 'Crew 2': 'Alex', 'Crew 3': 'Lena Fischer'},
+    required this.role,
+    this.managerName = '',
+    this.managerPhone = '',
   });
 
-  /// Demo values, shown on the first-launch screen.
+  /// Test values: filled in on the setup screen, and used when a screen
+  /// needs a profile before setup is done.
   static const demo = Profile(
-    name: 'Alex',
-    crew: 'Crew 2',
+    name: 'Alex Test',
     phone: '+49 151 0000 0002',
-    supervisorPhone: '+49 151 0000 0099',
-    descentMinutes: 20,
+    role: Role.technician,
   );
 
-  Duration get descent => Duration(minutes: descentMinutes);
+  Profile copyWith({Role? role}) => Profile(
+    name: name,
+    phone: phone,
+    role: role ?? this.role,
+    managerName: managerName,
+    managerPhone: managerPhone,
+  );
 
   Map<String, dynamic> toJson() => {
-        'name': name,
-        'crew': crew,
-        'phone': phone,
-        'supervisorPhone': supervisorPhone,
-        'descentMinutes': descentMinutes,
-        'managerName': managerName,
-        'crewLeads': crewLeads,
-      };
+    'name': name,
+    'phone': phone,
+    'role': role.name,
+    'managerName': managerName,
+    'managerPhone': managerPhone,
+  };
 
-  factory Profile.fromJson(Map<String, dynamic> j) => Profile(
-        name: j['name'] as String,
-        crew: j['crew'] as String,
-        phone: j['phone'] as String,
-        supervisorPhone: j['supervisorPhone'] as String,
-        descentMinutes: j['descentMinutes'] as int,
-        // Profiles saved before names existed get the demo names.
-        managerName: j['managerName'] as String? ?? Profile.demo.managerName,
-        crewLeads: (j['crewLeads'] as Map?)?.cast<String, String>() ?? Profile.demo.crewLeads,
-      );
+  /// Null for a profile saved before roles were part of setup, so the
+  /// setup runs again.
+  static Profile? tryFromJson(Map<String, dynamic> j) {
+    final role = j['role'];
+    if (role is! String) return null;
+    return Profile(
+      name: j['name'] as String,
+      phone: j['phone'] as String,
+      role: Role.values.byName(role),
+      managerName: j['managerName'] as String? ?? '',
+      managerPhone: j['managerPhone'] as String? ?? '',
+    );
+  }
 }
 
 enum AssignedStatus { isNew, planned, done }
 
-/// A job a site manager gave to a crew.
+/// A technician's No-Go sent to their site manager: "check the week for
+/// this task and send me a job". Kept on this phone, like jobs.
+class WeekRequest {
+  final String id;
+  final String technician;
+  final String managerName;
+  final String siteId;
+  final String siteLabel;
+  final String taskId;
+  final String taskLabel;
+
+  /// The local day the technician wanted; the manager's week starts here.
+  final DateTime day;
+  final DateTime sentAt;
+
+  /// Set when the manager sends the technician a job or dismisses it.
+  DateTime? closedAt;
+
+  WeekRequest({
+    required this.id,
+    required this.technician,
+    required this.managerName,
+    required this.siteId,
+    required this.siteLabel,
+    required this.taskId,
+    required this.taskLabel,
+    required this.day,
+    required this.sentAt,
+    this.closedAt,
+  });
+
+  bool get open => closedAt == null;
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'technician': technician,
+    'managerName': managerName,
+    'siteId': siteId,
+    'siteLabel': siteLabel,
+    'taskId': taskId,
+    'taskLabel': taskLabel,
+    'day': day.toIso8601String(),
+    'sentAt': sentAt.toIso8601String(),
+    'closedAt': closedAt?.toIso8601String(),
+  };
+
+  factory WeekRequest.fromJson(Map<String, dynamic> j) => WeekRequest(
+    id: j['id'] as String,
+    technician: j['technician'] as String,
+    managerName: j['managerName'] as String,
+    siteId: j['siteId'] as String,
+    siteLabel: j['siteLabel'] as String,
+    taskId: j['taskId'] as String,
+    taskLabel: j['taskLabel'] as String,
+    day: DateTime.parse(j['day'] as String).toUtc(),
+    sentAt: DateTime.parse(j['sentAt'] as String).toUtc(),
+    closedAt: j['closedAt'] == null
+        ? null
+        : DateTime.parse(j['closedAt'] as String).toUtc(),
+  );
+
+  static const _key = 'week_requests';
+
+  static Future<List<WeekRequest>> load() async {
+    final raw = (await SharedPreferences.getInstance()).getString(_key);
+    if (raw == null) return [];
+    try {
+      return [
+        for (final x in jsonDecode(raw) as List<dynamic>)
+          WeekRequest.fromJson(x as Map<String, dynamic>),
+      ];
+    } on Object {
+      return [];
+    }
+  }
+
+  static Future<void> save(List<WeekRequest> all) async =>
+      (await SharedPreferences.getInstance()).setString(
+        _key,
+        jsonEncode([for (final r in all) r.toJson()]),
+      );
+}
+
+/// One technician's assignment to a job. Members working together share
+/// [teamId]; older saved jobs without it are treated as one-person teams.
 class AssignedJob {
   final String id;
-  final String crew;
+
+  /// Shared by every technician assigned to the same piece of work.
+  /// Missing on jobs saved by older versions; those jobs count as one-person teams.
+  final String? teamId;
+  final String assignee;
   final String siteId;
   final String siteLabel;
   final String taskId;
@@ -91,7 +182,8 @@ class AssignedJob {
 
   AssignedJob({
     required this.id,
-    required this.crew,
+    this.teamId,
+    required this.assignee,
     required this.siteId,
     required this.siteLabel,
     required this.taskId,
@@ -106,44 +198,51 @@ class AssignedJob {
   });
 
   Duration get needs => end.difference(start);
+  String get teamKey => teamId ?? id;
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'crew': crew,
-        'siteId': siteId,
-        'siteLabel': siteLabel,
-        'taskId': taskId,
-        'taskLabel': taskLabel,
-        'start': start.toIso8601String(),
-        'end': end.toIso8601String(),
-        'from': from,
-        'assignedAt': assignedAt.toIso8601String(),
-        'status': status.name,
-        'doneAt': doneAt?.toIso8601String(),
-        'simulated': simulated,
-      };
+    'id': id,
+    'teamId': teamId,
+    'assignee': assignee,
+    'siteId': siteId,
+    'siteLabel': siteLabel,
+    'taskId': taskId,
+    'taskLabel': taskLabel,
+    'start': start.toIso8601String(),
+    'end': end.toIso8601String(),
+    'from': from,
+    'assignedAt': assignedAt.toIso8601String(),
+    'status': status.name,
+    'doneAt': doneAt?.toIso8601String(),
+    'simulated': simulated,
+  };
 
   factory AssignedJob.fromJson(Map<String, dynamic> j) => AssignedJob(
-        id: j['id'] as String,
-        crew: j['crew'] as String,
-        siteId: j['siteId'] as String,
-        siteLabel: j['siteLabel'] as String,
-        taskId: j['taskId'] as String,
-        taskLabel: j['taskLabel'] as String,
-        start: DateTime.parse(j['start'] as String).toUtc(),
-        end: DateTime.parse(j['end'] as String).toUtc(),
-        from: j['from'] as String,
-        assignedAt: DateTime.parse(j['assignedAt'] as String).toUtc(),
-        status: AssignedStatus.values.byName(j['status'] as String),
-        doneAt: j['doneAt'] == null ? null : DateTime.parse(j['doneAt'] as String).toUtc(),
-        simulated: j['simulated'] as bool? ?? false,
-      );
+    id: j['id'] as String,
+    teamId: j['teamId'] as String?,
+    // 'crew' is what older versions saved.
+    assignee: (j['assignee'] ?? j['crew']) as String,
+    siteId: j['siteId'] as String,
+    siteLabel: j['siteLabel'] as String,
+    taskId: j['taskId'] as String,
+    taskLabel: j['taskLabel'] as String,
+    start: DateTime.parse(j['start'] as String).toUtc(),
+    end: DateTime.parse(j['end'] as String).toUtc(),
+    from: j['from'] as String,
+    assignedAt: DateTime.parse(j['assignedAt'] as String).toUtc(),
+    status: AssignedStatus.values.byName(j['status'] as String),
+    doneAt: j['doneAt'] == null
+        ? null
+        : DateTime.parse(j['doneAt'] as String).toUtc(),
+    simulated: j['simulated'] as bool? ?? false,
+  );
 }
 
 /// Where the profile is kept.
 abstract class ProfileRepository {
   Future<Profile?> load();
   Future<void> save(Profile profile);
+  Future<void> clear();
 }
 
 /// Where assigned jobs are kept.
@@ -164,12 +263,21 @@ class LocalProfileRepository implements ProfileRepository {
   @override
   Future<Profile?> load() async {
     final raw = (await SharedPreferences.getInstance()).getString(_key);
-    return raw == null ? null : Profile.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    return raw == null
+        ? null
+        : Profile.tryFromJson(jsonDecode(raw) as Map<String, dynamic>);
   }
 
   @override
   Future<void> save(Profile profile) async =>
-      (await SharedPreferences.getInstance()).setString(_key, jsonEncode(profile.toJson()));
+      (await SharedPreferences.getInstance()).setString(
+        _key,
+        jsonEncode(profile.toJson()),
+      );
+
+  @override
+  Future<void> clear() async =>
+      (await SharedPreferences.getInstance()).remove(_key);
 }
 
 class LocalJobsRepository implements JobsRepository {
@@ -180,13 +288,17 @@ class LocalJobsRepository implements JobsRepository {
     final raw = (await SharedPreferences.getInstance()).getString(_key);
     if (raw == null) return [];
     return [
-      for (final j in jsonDecode(raw) as List<dynamic>) AssignedJob.fromJson(j as Map<String, dynamic>),
+      for (final j in jsonDecode(raw) as List<dynamic>)
+        AssignedJob.fromJson(j as Map<String, dynamic>),
     ];
   }
 
   @override
-  Future<void> save(List<AssignedJob> jobs) async => (await SharedPreferences.getInstance())
-      .setString(_key, jsonEncode([for (final j in jobs) j.toJson()]));
+  Future<void> save(List<AssignedJob> jobs) async =>
+      (await SharedPreferences.getInstance()).setString(
+        _key,
+        jsonEncode([for (final j in jobs) j.toJson()]),
+      );
 }
 
 class LocalControlRoomRepository implements ControlRoomRepository {
@@ -200,5 +312,8 @@ class LocalControlRoomRepository implements ControlRoomRepository {
 
   @override
   Future<void> save(Map<String, dynamic> state) async =>
-      (await SharedPreferences.getInstance()).setString(_key, jsonEncode(state));
+      (await SharedPreferences.getInstance()).setString(
+        _key,
+        jsonEncode(state),
+      );
 }

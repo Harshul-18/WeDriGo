@@ -61,6 +61,7 @@ class LogEntry {
       forecastFetchedAt: snapshot.fetchedAt,
       fromCache: snapshot.fromCache,
       rulesFingerprint: rulesFingerprint,
+      organiserDecision: a.tightened ? a.organiserDecision!.label : null,
     );
   }
 
