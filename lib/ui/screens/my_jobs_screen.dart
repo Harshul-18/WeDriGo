@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/calendar_export.dart';
 import '../../core/format.dart';
 import '../../data/repositories.dart';
 import '../../state/app_state.dart';
@@ -8,6 +9,7 @@ import '../theme.dart';
 import 'demo_panel.dart';
 import '../widgets/basics.dart';
 import '../widgets/buttons.dart';
+import '../platform/save_file.dart';
 import 'plan_screen.dart' show needsText;
 import 'result_screen.dart';
 
@@ -46,6 +48,46 @@ class _MyJobsScreenState extends State<MyJobsScreen> {
     } finally {
       if (mounted) setState(() => _checking = null);
     }
+  }
+
+  /// Every job still to do (new and upcoming) as one calendar file.
+  Future<void> _exportAll(AppState app, List<AssignedJob> jobs) async {
+    final events = <IcsEvent>[
+      for (final j in jobs)
+        () {
+          final site = app.siteById(j.siteId);
+          final team = [
+            for (final m in app.activeTeamFor(j))
+              if (m.id != j.id) m.assignee,
+          ];
+          return (
+            uid: '${j.id}@wedrigo',
+            start: j.start,
+            end: j.end,
+            summary: j.taskLabel,
+            location: j.siteLabel,
+            geo: (lat: site.lat, lon: site.lon),
+            description: [
+              'Work slot: ${formatDayTime(j.start)}–${formatClock(j.end)} (local time at the site)',
+              'From: ${j.from}',
+              if (team.isNotEmpty) 'With: ${team.join(', ')}',
+              'Check the job in WeDriGo before you start: the forecast can change.',
+            ].join('\n'),
+          );
+        }(),
+    ];
+    final ok = await saveTextFile(
+      'wedrigo-my-jobs.ics',
+      buildIcsCalendar(events, now: app.clock.now),
+      'text/calendar',
+    );
+    if (!mounted) return;
+    showToast(
+      context,
+      ok
+          ? 'Calendar file saved with ${events.length} job${events.length == 1 ? '' : 's'}.'
+          : 'Could not save the calendar file.',
+    );
   }
 
   String _dayText(DateTime day, DateTime today) => day == today
@@ -166,6 +208,15 @@ class _MyJobsScreenState extends State<MyJobsScreen> {
             const SectionFooter(
               'Each job is checked against the latest forecast before you start.',
             ),
+            if (newJobs.isNotEmpty || upcoming.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              PillButton(
+                'Add all jobs to calendar',
+                key: const ValueKey('export-all-jobs'),
+                style: PillStyle.tinted,
+                onPressed: () => _exportAll(app, [...newJobs, ...upcoming]),
+              ),
+            ],
           ],
         ),
       ),
@@ -215,7 +266,15 @@ class _SecondTechnicianDialogState extends State<_SecondTechnicianDialog> {
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(AppSizes.cardRadius),
     ),
-    title: const Text('A second technician is needed', style: AppText.headline),
+    icon: const Icon(
+      Icons.group_add_rounded,
+      color: AppColors.staffingText,
+      size: 32,
+    ),
+    title: Text(
+      'A second technician is needed',
+      style: AppText.headline.copyWith(color: AppColors.staffingText),
+    ),
     content: const Text(
       'Your manager needs to assign another technician to this job before you can start.',
       style: AppText.body,

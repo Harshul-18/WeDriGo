@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:wedrigo/core/format.dart';
 import 'package:wedrigo/data/control_room.dart';
 import 'package:wedrigo/data/repositories.dart';
 import 'package:wedrigo/main.dart';
@@ -35,6 +36,29 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('task-dropdown')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Blade delamination repair').last);
+    await tester.pumpAndSettle();
+    // Technicians never work alone: the manager has paired this phone's
+    // technician with a colleague for the slot that is checked.
+    final start = siteTimeToUtc(app.form.day, app.form.startMinutes);
+    await tester.runAsync(
+      () => app.restoreJobs([
+        for (final (i, name) in [app.phoneTechnician, 'Max Schulz'].indexed)
+          AssignedJob(
+            id: 'pair-$i',
+            teamId: 'pair',
+            assignee: name,
+            siteId: app.form.siteId,
+            siteLabel: app.siteById(app.form.siteId).label,
+            taskId: 'blade_delamination_repair',
+            taskLabel: 'Blade delamination repair',
+            start: start,
+            end: start.add(const Duration(hours: 3)),
+            from: 'Site manager',
+            assignedAt: app.clock.now,
+            status: AssignedStatus.planned,
+          ),
+      ]),
+    );
     await tester.pumpAndSettle();
     await tester.runAsync(() async {
       await tester.tap(find.byKey(const ValueKey('check-button')));

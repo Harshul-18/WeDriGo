@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../data/repositories.dart';
 import '../../state/app_state.dart';
+import '../screens/unassign_sheet.dart';
 import '../theme.dart';
 
 /// A white rounded card. Children are separated by inset lines.
@@ -297,18 +298,50 @@ void showToast(BuildContext context, String message) {
     ..showSnackBar(SnackBar(content: Text(message)));
 }
 
-/// Takes [job] back and offers Undo, which puts it back unchanged.
+/// Everyone on [jobs] and their teammates, once each.
+List<AssignedJob> _withTeams(AppState app, List<AssignedJob> jobs) {
+  final seen = <String>{};
+  return [
+    for (final j in jobs)
+      for (final m in app.activeTeamFor(j))
+        if (seen.add(m.id)) m,
+  ];
+}
+
+/// One person, or one pair: removed in one tap. Anything more opens the
+/// sheet to choose who leaves.
+bool _direct(AppState app, List<AssignedJob> people) =>
+    people.length == 1 ||
+    (people.length == 2 && app.teamKeyOf(people.first) == app.teamKeyOf(people.last));
+
+/// The label of the one Unassign button for [jobs] (a day's jobs for a
+/// task, or one job).
+String unassignLabel(AppState app, List<AssignedJob> jobs) {
+  final people = _withTeams(app, jobs);
+  if (people.length == 1) return 'Unassign ${people.single.assignee}';
+  return _direct(app, people)
+      ? 'Unassign both technicians'
+      : 'Unassign technicians…';
+}
+
+/// Takes [jobs] back and offers Undo, which puts them back unchanged. With
+/// more than one person or pair, a sheet asks who leaves.
 Future<void> unassignWithUndo(
   BuildContext context,
   AppState app,
-  AssignedJob job,
+  List<AssignedJob> jobs,
 ) async {
   final messenger = ScaffoldMessenger.of(context);
+  final people = _withTeams(app, jobs);
+  if (people.isEmpty) return;
   final List<AssignedJob> removed;
-  if (app.canUnassignTeam(job.id)) {
-    removed = await app.unassignTeam(job.id);
-  } else if (await app.unassign(job.id)) {
-    removed = [job];
+  if (!_direct(app, people)) {
+    removed = await showUnassignSheet(context, people);
+    if (removed.isEmpty) return; // cancelled
+  } else if (people.length == 2) {
+    removed = await app.unassignTeam(people.first.id);
+  } else if (await app.unassign(people.single.id)) {
+    removed = people;
   } else {
     removed = [];
   }
@@ -327,8 +360,8 @@ Future<void> unassignWithUndo(
     ..showSnackBar(
       SnackBar(
         content: Text(
-          'Unassigned ${removed.map((member) => member.assignee).join(' and ')} '
-          'from ${job.taskLabel}.',
+          '${removed.length > 2 ? 'Unassigned ${removed.length} technicians' : 'Unassigned ${removed.map((m) => m.assignee).join(' and ')}'} '
+          'from ${removed.first.taskLabel}.',
         ),
         duration: const Duration(seconds: 6),
         persist: false, // never cover the status card for long

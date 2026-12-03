@@ -224,6 +224,40 @@ String turnText(StepCheck turn) {
   return '${rule.label} ${breakWord(rule)} from ${formatClock(turn.time)}';
 }
 
+/// What a broken limit means, in plain words and without numbers:
+/// "the wind gusts get stronger", "it gets too cold".
+String plainChange(LimitRule rule) {
+  final v = rule.variable;
+  if (v.startsWith('wg')) return 'the wind gusts get stronger';
+  if (v.startsWith('ws')) return 'the wind gets stronger';
+  if (v == 'lpi') return 'thunderstorms become likely';
+  if (v.startsWith('tp')) return 'the rain gets heavier';
+  if (v.startsWith('ia')) return 'ice builds up on the blades';
+  if (v.startsWith('t_')) {
+    return rule.isUpperLimit ? 'it gets too hot' : 'it gets too cold';
+  }
+  if (v.startsWith('r_')) return 'the air gets very damp';
+  return '${rule.label.toLowerCase()} gets ${breakWord(rule)}';
+}
+
+/// The weather turning soon after the work, for the yellow box: "The wind
+/// gusts get stronger soon after the work ends." No values or limits.
+String afterWorkText(StepCheck turn, DateTime slotEnd) {
+  final changes = <String>[];
+  for (final b in turn.breaches) {
+    final c = plainChange(b.rule);
+    if (!changes.contains(c)) changes.add(c);
+  }
+  final what = changes.length == 1
+      ? changes.single
+      : '${changes.sublist(0, changes.length - 1).join(', ')} and ${changes.last}';
+  final when = turn.time.difference(slotEnd) <= const Duration(minutes: 30)
+      ? 'right after the work ends'
+      : 'soon after the work ends';
+  return '${what[0].toUpperCase()}${what.substring(1)} $when. '
+      'Finish on time.';
+}
+
 /// "too high" for an upper limit, "too low" for a lower one.
 String breakWord(LimitRule rule) => rule.isUpperLimit ? 'too high' : 'too low';
 

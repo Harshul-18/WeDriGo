@@ -65,6 +65,12 @@ class AppColors {
   static const warning = Color(0xFFFFCC00);
   static const warningText = Color(0xFF7A5C00);
 
+  /// Blue staffing notice: a second technician is needed. Not weather, so
+  /// never yellow, green, amber or red.
+  static const staffing = Color(0xFF2F6FED);
+  static const staffingTint = Color(0xFFE8F0FE);
+  static const staffingText = Color(0xFF1A4BB0);
+
   /// Lock-screen background for the simulated SMS.
   static const lockScreen = Color(0xFF1B2340);
 }

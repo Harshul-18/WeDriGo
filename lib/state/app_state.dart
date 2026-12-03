@@ -330,6 +330,14 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Technician: the number "Call supervisor" dials. Set in Settings; the
+  /// supervisor is the site manager picked in setup.
+  Future<void> setSupervisorPhone(String number) async {
+    final p = profile;
+    if (p == null) return;
+    await saveProfile(p.copyWith(managerPhone: number.trim()));
+  }
+
   Future<void> restoreJobs(List<AssignedJob> jobs) async {
     for (final job in jobs) {
       if (!assigned.any((j) => j.id == job.id)) assigned.add(job);
@@ -338,9 +346,33 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  List<AssignedJob> teamFor(AssignedJob job) => [
-    for (final j in assigned)
-      if (j.teamKey == job.teamKey) j,
+  /// The smallest team a manager may assign: technicians never work alone.
+  /// Larger teams are allowed.
+  static const minTeamSize = 2;
+
+  /// Which team [j] belongs to. Jobs saved with a team id use it; a job
+  /// others joined (its id is their team id) uses its own id. Older jobs
+  /// without a team id that share site, task and time are one team: they
+  /// were assigned one by one before teams existed.
+  String teamKeyOf(AssignedJob j) {
+    if (j.teamId case final id?) return id;
+    if (assigned.any((o) => o.teamId == j.id)) return j.id;
+    return 'slot:${j.siteId}|${j.taskId}|'
+        '${j.start.toIso8601String()}|${j.end.toIso8601String()}';
+  }
+
+  List<AssignedJob> teamFor(AssignedJob job) {
+    final key = teamKeyOf(job);
+    return [
+      for (final j in assigned)
+        if (teamKeyOf(j) == key) j,
+    ];
+  }
+
+  /// The team members still working on [job] (not done).
+  List<AssignedJob> activeTeamFor(AssignedJob job) => [
+    for (final j in teamFor(job))
+      if (j.status != AssignedStatus.done) j,
   ];
 
   int teamSizeFor(String jobId) {
@@ -356,7 +388,7 @@ class AppState extends ChangeNotifier {
                 .map((j) => j.assignee)
                 .toSet()
                 .length >=
-            2;
+            minTeamSize;
   }
 
   bool canUnassign(String jobId) {
@@ -373,7 +405,7 @@ class AppState extends ChangeNotifier {
         if (j.status == AssignedStatus.planned &&
             !j.simulated &&
             !hasTwoTechnicians(j.id) &&
-            seen.add(j.teamKey))
+            seen.add(teamKeyOf(j)))
           j,
     ];
   }
@@ -987,7 +1019,7 @@ class AppState extends ChangeNotifier {
   }) {
     for (final j in assigned) {
       if (j.id != exceptJobId &&
-          j.teamKey != exceptTeamId &&
+          teamKeyOf(j) != exceptTeamId &&
           j.assignee == person &&
           j.status != AssignedStatus.done &&
           TimeSlot(j.start, j.end).overlaps(slot)) {
@@ -1011,8 +1043,9 @@ class AppState extends ChangeNotifier {
     bool simulated = false,
   }) async {
     final names = people.toSet().toList();
-    if (names.length < 2)
+    if (names.length < minTeamSize) {
       throw ArgumentError('Choose at least two technicians.');
+    }
     final slot = a.workSlot!;
     for (final person in names) {
       if (busyReason(person, slot) case final busy?) {
@@ -1079,7 +1112,7 @@ class AppState extends ChangeNotifier {
     }
 
     final added = <AssignedJob>[];
-    final teamId = original.teamKey;
+    final teamId = teamKeyOf(original);
     final now = clock.now.millisecondsSinceEpoch;
     for (final person in names) {
       final job = AssignedJob(
@@ -1229,18 +1262,20 @@ class AppState extends ChangeNotifier {
     }
     for (final member in team) {
       final person = member.id == job.id ? assignee : member.assignee;
-      if (busyReason(person, slot, exceptTeamId: job.teamKey)
+      if (busyReason(person, slot, exceptTeamId: teamKeyOf(job))
           case final busy?) {
         throw StateError('$person is not available: $busy.');
       }
     }
     final before = [...team];
+    // Fixed before anything moves: an older job's team comes from its slot.
+    final teamId = teamKeyOf(job);
     for (final member in team) {
       final index = assigned.indexWhere((j) => j.id == member.id);
       if (index < 0) continue;
       assigned[index] = AssignedJob(
         id: member.id,
-        teamId: member.teamId,
+        teamId: teamId,
         assignee: member.id == job.id ? assignee : member.assignee,
         siteId: member.siteId,
         siteLabel: member.siteLabel,
@@ -1275,6 +1310,59 @@ class AppState extends ChangeNotifier {
     await jobsRepository.save(assigned);
     notifyListeners();
     return true;
+  }
+
+  /// Why removing the jobs [leavingIds] is not allowed, or null. A team of
+  /// two or more may not be left with one person: keep at least
+  /// [minTeamSize], or remove them all. Someone already alone may stay.
+  String? unassignProblem(Set<String> leavingIds) {
+    final teams = <String, List<AssignedJob>>{};
+    for (final j in assigned) {
+      if (leavingIds.contains(j.id)) {
+        teams.putIfAbsent(teamKeyOf(j), () => activeTeamFor(j));
+      }
+    }
+    for (final team in teams.values) {
+      final stay = [
+        for (final j in team)
+          if (!leavingIds.contains(j.id)) j.assignee,
+      ];
+      if (team.length >= minTeamSize &&
+          stay.isNotEmpty &&
+          stay.length < minTeamSize) {
+        return '${stay.join(' and ')} would be left alone. '
+            'Keep at least $minTeamSize together, or unassign them too.';
+      }
+    }
+    return null;
+  }
+
+  /// Removes the jobs [leavingIds], which may belong to several teams.
+  /// See [unassignProblem] for what is not allowed.
+  Future<List<AssignedJob>> unassignJobs(Set<String> leavingIds) async {
+    final removed = [
+      for (final j in assigned)
+        if (leavingIds.contains(j.id)) j,
+    ];
+    if (removed.isEmpty) throw ArgumentError('Choose who to unassign.');
+    if (unassignProblem(leavingIds) case final problem?) {
+      throw ArgumentError(problem);
+    }
+    assigned.removeWhere((j) => leavingIds.contains(j.id));
+    await jobsRepository.save(assigned);
+    notifyListeners();
+    return removed;
+  }
+
+  /// Removes the members [memberIds] (job ids) of [jobId]'s team.
+  Future<List<AssignedJob>> unassignMembers(
+    String jobId,
+    Set<String> memberIds,
+  ) {
+    final job = _assignedById(jobId);
+    if (job == null) return Future.value(const []);
+    final team = {for (final j in activeTeamFor(job)) j.id};
+    return unassignJobs(memberIds.intersection(team));
   }
 
   /// Removes the entire team, for paired removal or assignment undo.

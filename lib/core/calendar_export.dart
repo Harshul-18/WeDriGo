@@ -34,6 +34,17 @@ String _fold(String line) {
   return parts.join('\r\n');
 }
 
+/// One calendar event.
+typedef IcsEvent = ({
+  String uid,
+  DateTime start,
+  DateTime end,
+  String summary,
+  String? location,
+  String? description,
+  ({double lat, double lon})? geo,
+});
+
 /// One event as a complete .ics file (CRLF line endings).
 String buildIcs({
   required String uid,
@@ -46,31 +57,46 @@ String buildIcs({
 
   /// Site coordinates, so calendar apps can show the place on a map.
   ({double lat, double lon})? geo,
-}) {
+}) => buildIcsCalendar([
+  (
+    uid: uid,
+    start: start,
+    end: end,
+    summary: summary,
+    location: location,
+    description: description,
+    geo: geo,
+  ),
+], now: now);
+
+/// Several events in one .ics file, e.g. a technician's whole schedule.
+String buildIcsCalendar(List<IcsEvent> events, {required DateTime now}) {
   final lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
     'PRODID:-//WeDriGo//Technician plan//EN',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
-    'BEGIN:VEVENT',
-    'UID:$uid',
-    'DTSTAMP:${icsTime(now)}',
-    'DTSTART:${icsTime(start)}',
-    'DTEND:${icsTime(end)}',
-    'SUMMARY:${icsEscape(summary)}',
-    if (location != null && location.isNotEmpty)
-      'LOCATION:${icsEscape(location)}',
-    if (geo != null)
-      'GEO:${geo.lat.toStringAsFixed(5)};${geo.lon.toStringAsFixed(5)}',
-    if (description != null && description.isNotEmpty)
-      'DESCRIPTION:${icsEscape(description)}',
-    'BEGIN:VALARM',
-    'ACTION:DISPLAY',
-    'TRIGGER:-PT30M',
-    'DESCRIPTION:${icsEscape('Check WeDriGo again: the forecast may have changed.')}',
-    'END:VALARM',
-    'END:VEVENT',
+    for (final e in events) ...[
+      'BEGIN:VEVENT',
+      'UID:${e.uid}',
+      'DTSTAMP:${icsTime(now)}',
+      'DTSTART:${icsTime(e.start)}',
+      'DTEND:${icsTime(e.end)}',
+      'SUMMARY:${icsEscape(e.summary)}',
+      if (e.location case final l? when l.isNotEmpty)
+        'LOCATION:${icsEscape(l)}',
+      if (e.geo case final g?)
+        'GEO:${g.lat.toStringAsFixed(5)};${g.lon.toStringAsFixed(5)}',
+      if (e.description case final d? when d.isNotEmpty)
+        'DESCRIPTION:${icsEscape(d)}',
+      'BEGIN:VALARM',
+      'ACTION:DISPLAY',
+      'TRIGGER:-PT30M',
+      'DESCRIPTION:${icsEscape('Check WeDriGo again: the forecast may have changed.')}',
+      'END:VALARM',
+      'END:VEVENT',
+    ],
     'END:VCALENDAR',
   ];
   return '${lines.map(_fold).join('\r\n')}\r\n';

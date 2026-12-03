@@ -10,6 +10,17 @@
 - Added a prompt for technicians viewing a one-person job; they cannot start it until a partner is assigned. The warning clears when a second technician joins.
 - Replaced the manager's pairing popup with an inline notice above the Plan form, using the same style and placement as technician week requests. Its action opens the existing add-technician flow, and the notice clears when the team is complete.
 - Updated demo assignments, related assignment guidance, and focused manager/schedule/week-request safety tests.
+- Assign sheet: a team summary at the top shows the picked technicians as removable chips, a "2 / 2+" counter and "Pick 1 more" / "Team of N ready". Rows are checkboxes that screen readers announce, and only the list scrolls, so the summary and the button stay in view. The minimum team size is `AppState.minTeamSize` (2); larger teams are still allowed.
+- The day result has one Unassign button for everyone on that task and day. One person or one pair is removed in one tap. Anything more ("Unassign technicians…") opens a bottom sheet listing each person with their time and partner, where the manager ticks who leaves. Nobody with a partner may be left alone (`AppState.unassignProblem`, `unassignJobs`).
+- Older jobs without a team id that share site, task and time now count as one team (`AppState.teamKeyOf`), so they no longer show as "needs a second technician". The list at the top of Schedule shows each team once.
+- Schedule grid: selecting a day no longer shrinks its cells (the border is drawn on top), so "MC" stays on one line and two jobs fit in a cell.
+- The Plan notice card is now a shared widget, `NoticeCard` (`lib/ui/widgets/notice_card.dart`). Schedule uses it for the "needs a second technician" boxes, so both tabs look the same: white with a black border, a people icon and a black button.
+- The technician's "Second technician needed" card and the My jobs dialog are blue with a people icon (`AppColors.staffing`), so they never look like the yellow weather warning. The manager's notice cards are black.
+- Settings (avatar) → Supervisor: technicians can add or edit the supervisor's phone number. **Call supervisor** there and on the active task opens the phone app with the number filled in (`tel:` link).
+- My jobs: **Add all jobs to calendar** saves every new and upcoming job in one .ics file (`buildIcsCalendar`), with site, coordinates and teammates.
+- Task window (result screen, technician): **Add to calendar** at the very end of the page (seen only after scrolling down) saves that work slot.
+- Removed the white explanation card under the Go/Delay/No-Go banner.
+- Weather that turns soon after the work ends (within 4 h) is now part of the yellow warning box, for the technician too, in plain words without numbers, e.g. "The wind gusts get stronger soon after the work ends. Finish on time." (`afterWorkText` in `lib/core/explain.dart`).
 
 ## Main areas to review
 

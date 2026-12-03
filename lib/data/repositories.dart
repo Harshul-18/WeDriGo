@@ -41,12 +41,12 @@ class Profile {
     role: Role.technician,
   );
 
-  Profile copyWith({Role? role}) => Profile(
+  Profile copyWith({Role? role, String? managerPhone}) => Profile(
     name: name,
     phone: phone,
     role: role ?? this.role,
     managerName: managerName,
-    managerPhone: managerPhone,
+    managerPhone: managerPhone ?? this.managerPhone,
   );
 
   Map<String, dynamic> toJson() => {

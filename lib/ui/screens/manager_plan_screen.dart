@@ -9,6 +9,7 @@ import '../../data/repositories.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/basics.dart';
+import '../widgets/notice_card.dart';
 import '../widgets/buttons.dart';
 import '../widgets/sheets.dart';
 import 'plan_parts.dart';
@@ -94,19 +95,20 @@ class _ManagerPlanScreenState extends State<ManagerPlanScreen>
     return PlanPage(
       above: [
         for (final job in jobsNeedingPartners) ...[
-          _ManagerNoticeCard(
-            key: ValueKey('second-technician-request-${job.teamKey}'),
+          NoticeCard(
+            key: ValueKey('second-technician-request-${app.teamKeyOf(job)}'),
             title: '${job.assignee} needs a second technician',
             detail:
                 '${job.taskLabel} at ${job.siteLabel} · ${formatDate(job.start)}. '
                 'Add a teammate before work starts.',
             actionLabel: 'Add another technician',
+            staffing: true,
             onAction: () => showAssignSheet(context, null, existingJob: job),
           ),
           const SizedBox(height: 12),
         ],
         for (final r in app.myWeekRequests) ...[
-          _ManagerNoticeCard(
+          NoticeCard(
             key: ValueKey('week-request-${r.id}'),
             title: '${r.technician} asks you to check the week',
             detail:
@@ -747,80 +749,6 @@ class _AllTasksCard extends StatelessWidget {
             );
           }(),
       ],
-    );
-  }
-}
-
-/// A manager notice, shown above the Plan form.
-class _ManagerNoticeCard extends StatelessWidget {
-  final String title;
-  final String detail;
-  final String actionLabel;
-  final Key? actionKey;
-  final VoidCallback? onAction;
-  final VoidCallback? onDismiss;
-
-  const _ManagerNoticeCard({
-    super.key,
-    required this.title,
-    required this.detail,
-    required this.actionLabel,
-    this.actionKey,
-    required this.onAction,
-    this.onDismiss,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
-      decoration: BoxDecoration(
-        color: AppColors.card,
-        border: Border.all(color: AppColors.accent, width: 1.5),
-        borderRadius: BorderRadius.circular(AppSizes.cardRadius),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(
-                Icons.notifications_active_rounded,
-                size: 22,
-                color: AppColors.text,
-              ),
-              const SizedBox(width: 8),
-              Expanded(child: Text(title, style: AppText.headline)),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text(detail, style: AppText.subhead),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: PillButton(
-                  actionLabel,
-                  key: actionKey,
-                  style: onAction == null ? PillStyle.tinted : PillStyle.filled,
-                  onPressed: onAction,
-                ),
-              ),
-              if (onDismiss != null) ...[
-                const SizedBox(width: 8),
-                TextButton(
-                  onPressed: onDismiss,
-                  style: TextButton.styleFrom(
-                    foregroundColor: AppColors.secondary,
-                    textStyle: AppText.headline,
-                  ),
-                  child: const Text('Dismiss'),
-                ),
-              ],
-            ],
-          ),
-        ],
-      ),
     );
   }
 }

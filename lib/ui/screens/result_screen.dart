@@ -1,11 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../ai/assistant.dart' show AiLanguage, AiText, translateText;
 import '../../ai/interfaces.dart';
 import '../../core/calendar_export.dart';
 import '../../core/engine.dart';
-import '../../core/explain.dart' show describeStep;
+import '../../core/explain.dart' show afterWorkText;
 import '../../core/format.dart';
 import '../../core/reason_rows.dart';
 import '../../core/weather.dart' show WeatherRow;
@@ -20,9 +19,6 @@ import '../widgets/verdict.dart';
 import 'assign_sheet.dart';
 import 'plan_parts.dart' show WorkStatus, sourceNote;
 import 'plan_screen.dart' show needsText;
-
-/// Writes the "Why" text. Rule-based for now; an AI version can replace it.
-const ExplanationProvider explanations = RuleExplanation();
 
 /// Go, Delay or No-Go in the "Banner" layout: a big coloured header with
 /// the verdict and window, the reason, and a timeline.
@@ -56,8 +52,6 @@ class _ResultScreenState extends State<ResultScreen> {
   bool _savingLater = false;
 
   /// The "Why" text in the chosen language, and the language it was made for.
-  Future<AiText>? _why;
-  AiLanguage? _whyLanguage;
 
   /// The day as checked; its verdict stays on the banner.
   Assessment get checked => widget.result.assessment;
@@ -138,7 +132,18 @@ class _ResultScreenState extends State<ResultScreen> {
   /// Weather that turns after the slot: recomputed for a moved slot.
   StepCheck? get _turn {
     final moved = _moved;
-    if (moved == null) return widget.turn;
+    if (moved == null) {
+      if (widget.forManager) return widget.turn;
+      // Technician: weather that turns soon after their work slot.
+      final slot = a.workSlot;
+      return slot == null
+          ? null
+          : weatherTurnAfter(
+              rows: widget.result.snapshot.rows,
+              task: a.task,
+              slot: slot,
+            );
+    }
     if (!widget.forManager || moved.workSlot == null) return null;
     return weatherTurnAfter(
       rows: widget.result.snapshot.rows,
@@ -337,22 +342,6 @@ class _ResultScreenState extends State<ResultScreen> {
     }
   }
 
-  /// The rule-based reason, translated when another language is chosen.
-  Widget _whyText(AiLanguage language) {
-    final english = explanations.explain(_movedOk ? a : checked);
-    if (language == AiLanguage.english)
-      return Text(english, style: AppText.body);
-    if (_whyLanguage != language) {
-      _whyLanguage = language;
-      _why = translateText(english, language);
-    }
-    return FutureBuilder<AiText>(
-      future: _why,
-      builder: (_, snap) =>
-          Text(snap.data?.text ?? english, style: AppText.body),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
@@ -377,14 +366,6 @@ class _ResultScreenState extends State<ResultScreen> {
     final needsPartner = dayJobs
         .where((j) => !app.hasTwoTechnicians(j.id))
         .firstOrNull;
-    final unassignableJobs = <AssignedJob>[];
-    final seenTeams = <String>{};
-    for (final job in dayJobs) {
-      if ((app.canUnassign(job.id) || app.canUnassignTeam(job.id)) &&
-          seenTeams.add(job.teamKey)) {
-        unassignableJobs.add(job);
-      }
-    }
 
     final String big;
     final String small;
@@ -492,22 +473,15 @@ class _ResultScreenState extends State<ResultScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Container(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 18),
-                  decoration: BoxDecoration(
-                    color: AppColors.card,
-                    borderRadius: BorderRadius.circular(AppSizes.cardRadius),
-                  ),
-                  child: _whyText(app.language),
-                ),
-                if (_turn case final turn? when slot != null && _movedOk) ...[
-                  const SizedBox(height: 12),
-                  _WeatherTurnCard(turn: turn, slotEnd: slot.end),
-                ],
-                if (widget.result.warning != null) ...[
-                  const SizedBox(height: 12),
+                // One yellow box: the warning near the planned work, and
+                // weather that turns soon after the work ends.
+                if (widget.result.warning != null ||
+                    (_turn != null && slot != null && _movedOk))
                   _YellowWarningCard(
                     result: widget.result,
+                    afterWork: _turn != null && slot != null && _movedOk
+                        ? afterWorkText(_turn!, slot.end)
+                        : null,
                     busy: _rechecking,
                     // Only the technician's own plan can move; a manager's
                     // job keeps the time it was given.
@@ -516,25 +490,36 @@ class _ResultScreenState extends State<ResultScreen> {
                         ? null
                         : _useSuggestion,
                   ),
-                ],
                 if (pairingNeeded)
                   Container(
                     key: const ValueKey('second-technician-warning'),
                     margin: const EdgeInsets.only(top: 12),
                     padding: const EdgeInsets.fromLTRB(20, 16, 20, 18),
                     decoration: BoxDecoration(
-                      color: AppColors.warning.withValues(alpha: 0.18),
-                      border: Border.all(color: AppColors.warning, width: 1.5),
+                      color: AppColors.staffingTint,
+                      border: Border.all(color: AppColors.staffing, width: 1.5),
                       borderRadius: BorderRadius.circular(AppSizes.cardRadius),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          'Second technician needed',
-                          style: AppText.headline.copyWith(
-                            color: AppColors.warningText,
-                          ),
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.group_add_rounded,
+                              size: 22,
+                              color: AppColors.staffingText,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Second technician needed',
+                                style: AppText.headline.copyWith(
+                                  color: AppColors.staffingText,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                         const SizedBox(height: 6),
                         Text(
@@ -565,6 +550,30 @@ class _ResultScreenState extends State<ResultScreen> {
                 if (sourceNote(widget.result.snapshot) case final note?) ...[
                   const SizedBox(height: 12),
                   Text(note, style: AppText.caption),
+                ],
+                // At the very end of the page: only seen after scrolling down.
+                if (!widget.forManager && slot != null) ...[
+                  const SizedBox(height: 16),
+                  TextButton.icon(
+                    key: const ValueKey('add-to-calendar-bottom'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: AppColors.text,
+                      minimumSize: const Size.fromHeight(AppSizes.touch),
+                      textStyle: AppText.headline,
+                    ),
+                    onPressed: () async {
+                      final ok = await _exportCalendar(app);
+                      if (!context.mounted) return;
+                      showToast(
+                        context,
+                        ok
+                            ? 'Calendar file saved: ${a.task.label}, ${formatDayTime(slot.start)}.'
+                            : 'Could not save the calendar file.',
+                      );
+                    },
+                    icon: const Icon(Icons.event_rounded),
+                    label: const Text('Add to calendar'),
+                  ),
                 ],
               ],
             ),
@@ -654,20 +663,19 @@ class _ResultScreenState extends State<ResultScreen> {
                     ),
                   ),
                 ),
-                for (final j in unassignableJobs)
+                // One button for everyone on this task today; with more
+                // than one person or pair it opens a sheet to choose.
+                if (dayJobs.isNotEmpty)
                   TextButton.icon(
+                    key: const ValueKey('unassign-day'),
                     style: TextButton.styleFrom(
                       foregroundColor: AppColors.text,
                       minimumSize: const Size.fromHeight(AppSizes.touch),
                       textStyle: AppText.headline,
                     ),
-                    onPressed: () => unassignWithUndo(context, app, j),
+                    onPressed: () => unassignWithUndo(context, app, dayJobs),
                     icon: const Icon(Icons.undo_rounded),
-                    label: Text(
-                      app.canUnassignTeam(j.id)
-                          ? 'Unassign both technicians'
-                          : 'Unassign ${j.assignee}',
-                    ),
+                    label: Text(unassignLabel(app, dayJobs)),
                   ),
               ] else if (_canStart || (pairingNeeded && slot != null)) ...[
                 PillButton(
@@ -723,62 +731,14 @@ class _ResultScreenState extends State<ResultScreen> {
   }
 }
 
-/// Manager's day: the weather turns soon after the work slot ends. Yellow,
-/// like the technician's warning; information only.
-class _WeatherTurnCard extends StatelessWidget {
-  final StepCheck turn;
-  final DateTime slotEnd;
-
-  const _WeatherTurnCard({required this.turn, required this.slotEnd});
-
-  @override
-  Widget build(BuildContext context) {
-    final gap = turn.time.difference(slotEnd);
-    final after = gap <= Duration.zero
-        ? 'right after the work ends'
-        : '${formatDuration(gap)} after the work ends';
-    return Container(
-      key: const ValueKey('weather-turn'),
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 18),
-      decoration: BoxDecoration(
-        color: AppColors.warning.withValues(alpha: 0.18),
-        border: Border.all(color: AppColors.warning, width: 1.5),
-        borderRadius: BorderRadius.circular(AppSizes.cardRadius),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const StatusDot(AppColors.warning),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'Weather turns at ${formatClock(turn.time)}',
-                  style: AppText.headline.copyWith(
-                    color: AppColors.warningText,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text(
-            '${describeStep(turn)[0].toUpperCase()}${describeStep(turn).substring(1)}, $after. '
-            'There is no time to spare: the work must end on time. Check again the day before.',
-            style: AppText.body,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 /// The yellow warning: a limit breaks within 4 h of the planned work, at
 /// least 6 h after the check, plus the earliest safe slot in the next 7 days.
 class _YellowWarningCard extends StatelessWidget {
   final CheckResult result;
   final bool busy;
+
+  /// Weather that turns soon after the work, in plain words ([afterWorkText]).
+  final String? afterWork;
 
   /// Null hides the button.
   final VoidCallback? onUseSuggestion;
@@ -786,15 +746,18 @@ class _YellowWarningCard extends StatelessWidget {
   const _YellowWarningCard({
     required this.result,
     required this.busy,
+    this.afterWork,
     required this.onUseSuggestion,
   });
 
   @override
   Widget build(BuildContext context) {
-    final step = result.warning!;
-    final slot = result.suggestedSlot;
-    final String next;
-    if (slot != null) {
+    final step = result.warning;
+    final slot = step == null ? null : result.suggestedSlot;
+    final String? next;
+    if (step == null) {
+      next = null;
+    } else if (slot != null) {
       next = 'Next suitable start: ${formatDayTime(slot.start)}.';
     } else if (result.suggestionError != null) {
       next = "We couldn't check for another time just now. Please try again later.";
@@ -802,6 +765,7 @@ class _YellowWarningCard extends StatelessWidget {
       next = 'No suitable start time was found in the coming days.';
     }
     return Container(
+      key: const ValueKey('yellow-warning'),
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 18),
       decoration: BoxDecoration(
         color: AppColors.warning.withValues(alpha: 0.18),
@@ -821,14 +785,26 @@ class _YellowWarningCard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 6),
-          Text(
-            'The weather may become unsafe around your planned work, starting at '
-            '${formatDayTime(step.time)}. Please check again before you begin; forecasts can change.',
-            style: AppText.body,
-          ),
-          const SizedBox(height: 8),
-          Text(next, style: AppText.subhead),
+          if (step != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              'The weather may become unsafe around your planned work, starting at '
+              '${formatDayTime(step.time)}. Please check again before you begin; forecasts can change.',
+              style: AppText.body,
+            ),
+          ],
+          if (afterWork case final text?) ...[
+            const SizedBox(height: 6),
+            Text(
+              text,
+              key: const ValueKey('after-work-warning'),
+              style: AppText.body,
+            ),
+          ],
+          if (next != null) ...[
+            const SizedBox(height: 8),
+            Text(next, style: AppText.subhead),
+          ],
           if (slot != null && onUseSuggestion != null) ...[
             const SizedBox(height: 12),
             PillButton(

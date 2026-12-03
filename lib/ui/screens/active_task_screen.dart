@@ -17,8 +17,16 @@ import 'sms_screens.dart';
 
 /// Opens the phone's dialer with [number].
 Future<void> callNumber(BuildContext context, String number) async {
-  final ok = await launchUrl(Uri(scheme: 'tel', path: number.replaceAll(' ', '')));
-  if (!ok && context.mounted) showToast(context, 'Call $number');
+  // tel: opens the phone app with the number filled in; the person still
+  // presses call. Only + and digits go into the link.
+  final dial = number.replaceAll(RegExp(r'[^+0-9]'), '');
+  var ok = false;
+  try {
+    ok = await launchUrl(Uri(scheme: 'tel', path: dial));
+  } on Object {
+    ok = false;
+  }
+  if (!ok && context.mounted) showToast(context, 'No phone app here. Call $number');
 }
 
 /// The task in progress, full screen, without the tab bar. The app reopens
@@ -190,7 +198,7 @@ class _ActiveTaskScreenState extends State<ActiveTaskScreen> {
                         ] else
                           PillButton("I'm down safely", onPressed: app.finishTask),
                         PillButton(
-                          app.profile!.managerName.isEmpty ? 'Call site manager' : 'Call ${app.profile!.managerName}',
+                          app.profile!.managerName.isEmpty ? 'Call supervisor' : 'Call ${app.profile!.managerName}',
                           style: PillStyle.plain,
                           onPressed: app.profile!.managerPhone.isEmpty
                               ? null

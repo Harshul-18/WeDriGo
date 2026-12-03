@@ -9,6 +9,7 @@ import '../../data/repositories.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/basics.dart';
+import '../widgets/notice_card.dart';
 import '../widgets/task_style.dart';
 import 'assign_sheet.dart';
 import 'result_screen.dart';
@@ -160,14 +161,14 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     for (final member
         in app.teamFor(job).where((j) => j.status != AssignedStatus.done)) {
       final assignedTo = member.id == job.id ? person : member.assignee;
-      if (app.busyReason(assignedTo, slot, exceptTeamId: job.teamKey)
+      if (app.busyReason(assignedTo, slot, exceptTeamId: app.teamKeyOf(job))
           case final busy?) {
         return say(
           '${assignedTo.split(' ').first} is not free on ${formatDate(day)}: ${busy.toLowerCase()}.',
         );
       }
     }
-    if (app.busyReason(person, slot, exceptTeamId: job.teamKey)
+    if (app.busyReason(person, slot, exceptTeamId: app.teamKeyOf(job))
         case final busy?) {
       return say(
         '${person.split(' ').first} is not free on ${formatDate(day)}: ${busy.toLowerCase()}.',
@@ -214,12 +215,14 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
             siteDay(j.start).isBefore(days.last.add(const Duration(days: 1))))
           j,
     ];
+    final seenTeams = <String>{};
     final needsSecondTechnician = [
       for (final j in weekJobs)
         if (j.siteId == site.id &&
             !j.simulated &&
             j.status != AssignedStatus.done &&
-            !app.hasTwoTechnicians(j.id))
+            !app.hasTwoTechnicians(j.id) &&
+            seenTeams.add(app.teamKeyOf(j)))
           j,
     ];
     _ensureWeather(app, {
@@ -249,23 +252,20 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                   selected: _taskId,
                   onChanged: (id) => setState(() => _taskId = id),
                 ),
-                if (needsSecondTechnician.isNotEmpty) ...[
+                // Same cards as above the Plan form, one per team.
+                for (final j in needsSecondTechnician) ...[
                   const SizedBox(height: 12),
-                  const SectionHeader('Needs a second technician'),
-                  InsetCard(
-                    children: [
-                      for (final j in needsSecondTechnician)
-                        ListRow(
-                          title: j.taskLabel,
-                          detail:
-                              '${j.assignee} · ${formatDate(j.start)} · ${formatSlot(j.start, j.end)}',
-                          trailing: TextButton(
-                            onPressed: () =>
-                                showAssignSheet(context, null, existingJob: j),
-                            child: const Text('Add technician'),
-                          ),
-                        ),
-                    ],
+                  NoticeCard(
+                    key: ValueKey('second-technician-${app.teamKeyOf(j)}'),
+                    staffing: true,
+                    title: '${j.assignee} needs a second technician',
+                    detail:
+                        '${j.taskLabel} · ${formatDate(j.start)} · '
+                        '${formatSlot(j.start, j.end)}. '
+                        'Add a teammate before work starts.',
+                    actionLabel: 'Add another technician',
+                    onAction: () =>
+                        showAssignSheet(context, null, existingJob: j),
                   ),
                 ],
                 const SizedBox(height: 12),
@@ -279,6 +279,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                   verdict: _verdict,
                   selectedDay: selectedDay,
                   onDay: (d) => setState(() => _day = d == _day ? null : d),
+                  teamKeyOf: app.teamKeyOf,
                   onMove: (job, person, day) => _move(app, job, person, day),
                 ),
                 const SizedBox(height: 6),
@@ -416,6 +417,9 @@ class _Grid extends StatelessWidget {
   final DateTime? selectedDay;
   final ValueChanged<DateTime> onDay;
 
+  /// Which team a job belongs to ([AppState.teamKeyOf]).
+  final String Function(AssignedJob job) teamKeyOf;
+
   /// A job dropped on a person's row on a day.
   final void Function(AssignedJob job, String person, DateTime day) onMove;
 
@@ -429,6 +433,7 @@ class _Grid extends StatelessWidget {
     required this.verdict,
     required this.selectedDay,
     required this.onDay,
+    required this.teamKeyOf,
     required this.onMove,
   });
 
@@ -451,12 +456,18 @@ class _Grid extends StatelessWidget {
         decoration: BoxDecoration(
           color: hint ?? color ?? (selected ? AppColors.fill : null),
           borderRadius: BorderRadius.circular(8),
-          border: hovering != null || selected
-              ? Border.all(color: AppColors.text, width: 2)
-              : null,
         ),
+        // Drawn on top, so selecting a day never makes its cells smaller
+        // inside (which wrapped "MC" and overflowed a cell with two jobs).
+        foregroundDecoration: hovering != null || selected
+            ? BoxDecoration(
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: AppColors.text, width: 2),
+              )
+            : null,
         alignment: Alignment.center,
-        child: child,
+        // Several jobs on one day shrink to fit instead of overflowing.
+        child: FittedBox(fit: BoxFit.scaleDown, child: child),
       );
     }
 
@@ -473,7 +484,7 @@ class _Grid extends StatelessWidget {
                     !jobs.any(
                       (j) =>
                           j.id != d.data.id &&
-                          j.teamKey == d.data.teamKey &&
+                          teamKeyOf(j) == teamKeyOf(d.data) &&
                           j.assignee == person,
                     ),
                 onAcceptWithDetails: (d) => onMove(d.data, person, day),
@@ -646,6 +657,8 @@ class _JobBlock extends StatelessWidget {
             ),
             child: Text(
               style.code,
+              maxLines: 1,
+              softWrap: false,
               style: const TextStyle(
                 color: Colors.white,
                 fontSize: 12,
@@ -723,7 +736,7 @@ class _DayDetail extends StatelessWidget {
     final seenTeams = <String>{};
     for (final job in jobs) {
       if ((app.canUnassign(job.id) || app.canUnassignTeam(job.id)) &&
-          seenTeams.add(job.teamKey)) {
+          seenTeams.add(app.teamKeyOf(job))) {
         unassignableJobs.add(job);
       }
     }
@@ -865,14 +878,12 @@ class _DayDetail extends StatelessWidget {
                     ),
                     if (unassignableJobs.any((job) => job.id == j.id))
                       IconButton(
-                        tooltip: app.canUnassignTeam(j.id)
-                            ? 'Unassign both technicians'
-                            : 'Unassign ${j.assignee}',
+                        tooltip: unassignLabel(app, [j]),
                         icon: const Icon(
                           Icons.undo_rounded,
                           color: AppColors.text,
                         ),
-                        onPressed: () => unassignWithUndo(context, app, j),
+                        onPressed: () => unassignWithUndo(context, app, [j]),
                       ),
                     if (v != null) _chevron,
                   ],
