@@ -7,11 +7,11 @@ import '../../state/app_state.dart';
 import '../theme.dart';
 import 'manager_plan_screen.dart';
 import 'technician_plan_screen.dart';
+import '../../l10n/tr.dart';
 
 /// "Needs 3 h of suitable weather · 20 min to get down".
 String needsText(TaskRule t) =>
-    '${t.window == null ? 'Needs the whole working period' : 'Needs ${formatDuration(t.window!)} of suitable weather'}'
-    ' · ${formatDuration(t.getDown)} to get down';
+    trf('{0} · {1} to get down', [t.window == null ? 'Needs the whole working period' : 'Needs ${formatDuration(t.window!)} of suitable weather', formatDuration(t.getDown)]);
 
 /// The Plan tab: the same layout for both roles (see plan_parts.dart).
 class PlanScreen extends StatelessWidget {

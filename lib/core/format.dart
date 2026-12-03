@@ -6,6 +6,8 @@
 
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
+import '../l10n/tr.dart';
+import '../ai/assistant.dart' show AiLanguage;
 
 const String siteTimeZone = 'Europe/Berlin';
 
@@ -47,13 +49,28 @@ int siteMinutes(DateTime utc) {
 
 String _two(int value) => value.toString().padLeft(2, '0');
 
-const List<String> _weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-const List<String> _weekdaysLong = [
-  'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday',
-];
-const List<String> _months = [
-  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-];
+/// Day and month names per language: English, German, Spanish, Danish.
+const _weekdayNames = {
+  AiLanguage.english: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+  AiLanguage.german: ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'],
+  AiLanguage.spanish: ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'],
+  AiLanguage.danish: ['Man', 'Tir', 'Ons', 'Tor', 'Fre', 'Lør', 'Søn'],
+};
+const _weekdayNamesLong = {
+  AiLanguage.english: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'],
+  AiLanguage.german: ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'],
+  AiLanguage.spanish: ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'],
+  AiLanguage.danish: ['Mandag', 'Tirsdag', 'Onsdag', 'Torsdag', 'Fredag', 'Lørdag', 'Søndag'],
+};
+const _monthNames = {
+  AiLanguage.english: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
+  AiLanguage.german: ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'],
+  AiLanguage.spanish: ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'],
+  AiLanguage.danish: ['jan', 'feb', 'mar', 'apr', 'maj', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'],
+};
+List<String> get _weekdays => _weekdayNames[currentLanguage]!;
+List<String> get _weekdaysLong => _weekdayNamesLong[currentLanguage]!;
+List<String> get _months => _monthNames[currentLanguage]!;
 
 /// "08:00" in local time.
 String formatClock(DateTime time) {
@@ -85,8 +102,8 @@ String formatWeekdayShort(DateTime day) => _weekdays[day.weekday - 1];
 /// "Today", "Tomorrow" or "Thu 4 Dec", for a date-only [day].
 String formatRelativeDay(DateTime day, DateTime today) {
   final diff = day.difference(today).inDays;
-  if (diff == 0) return 'Today';
-  if (diff == 1) return 'Tomorrow';
+  if (diff == 0) return tr('Today');
+  if (diff == 1) return tr('Tomorrow');
   return formatDate(day);
 }
 
@@ -103,9 +120,9 @@ String formatSlot(DateTime start, DateTime end) {
 String formatDuration(Duration duration) {
   final hours = duration.inHours;
   final minutes = duration.inMinutes % 60;
-  if (hours == 0) return '$minutes min';
-  if (minutes == 0) return '$hours h';
-  return '$hours h $minutes min';
+  if (hours == 0) return trf('{0} min', [minutes]);
+  if (minutes == 0) return trf('{0} h', [hours]);
+  return trf('{0} h {1} min', [hours, minutes]);
 }
 
 String formatNumber(double value) {

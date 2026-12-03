@@ -8,6 +8,7 @@ import '../theme.dart';
 import '../widgets/basics.dart';
 import '../widgets/buttons.dart';
 import '../widgets/sheets.dart';
+import '../../l10n/tr.dart';
 
 /// Everyone on [jobs] (one task on one day, possibly several teams): the
 /// manager ticks who leaves. Nobody who has a partner may be left alone
@@ -63,7 +64,7 @@ class _UnassignSheetState extends State<_UnassignSheet> {
     final Color tint;
     final Color ink;
     if (leaving.isEmpty) {
-      status = 'Tick who to unassign.';
+      status = tr('Tick who to unassign.');
       tint = AppColors.greyTint;
       ink = AppColors.text;
     } else if (problem != null) {
@@ -71,12 +72,12 @@ class _UnassignSheetState extends State<_UnassignSheet> {
       tint = AppColors.noGoTint;
       ink = AppColors.noGoStrong;
     } else if (everyone) {
-      status = 'Everyone leaves. The job is taken back.';
+      status = tr('Everyone leaves. The job is taken back.');
       tint = AppColors.delayTint;
       ink = AppColors.delayStrong;
     } else {
       status =
-          '${staying.join(', ')} stay${staying.length == 1 ? 's' : ''} on the job.';
+          staying.length == 1 ? trf('{0} stays on the job.', [staying.single]) : trf('{0} stay on the job.', [staying.join(', ')]);
       tint = AppColors.goTint;
       ink = AppColors.goStrong;
     }
@@ -88,8 +89,8 @@ class _UnassignSheetState extends State<_UnassignSheet> {
           if (m.id != j.id) m.assignee,
       ];
       return others.isEmpty
-          ? 'Alone · needs a partner'
-          : 'With ${others.join(' and ')}';
+          ? tr('Alone · needs a partner')
+          : trf('With {0}', [others.join(' and ')]);
     }
 
     return Padding(
@@ -98,13 +99,13 @@ class _UnassignSheetState extends State<_UnassignSheet> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const SheetHeader('Unassign'),
+          SheetHeader(tr('Unassign')),
           Text(
             '${first.taskLabel} · ${formatDay(first.start)}',
             style: AppText.headline.copyWith(fontFeatures: tabularFigures),
           ),
           Text(
-            '${first.siteLabel} · ${people.length} technician${people.length == 1 ? '' : 's'}',
+            people.length == 1 ? trf('{0} · 1 technician', [first.siteLabel]) : trf('{0} · {1} technicians', [first.siteLabel, people.length]),
             style: AppText.subhead,
           ),
           const SizedBox(height: 12),
@@ -138,8 +139,8 @@ class _UnassignSheetState extends State<_UnassignSheet> {
                         child: Semantics(
                           checked: out,
                           hint: out
-                              ? 'Double tap to keep on the job'
-                              : 'Double tap to unassign',
+                              ? tr('Double tap to keep on the job')
+                              : tr('Double tap to unassign'),
                           child: ListRow(
                             key: ValueKey('unassign-${member.assignee}'),
                             title: member.assignee,
@@ -150,7 +151,7 @@ class _UnassignSheetState extends State<_UnassignSheet> {
                                   )
                                 : null,
                             detail: out
-                                ? 'Leaves the job'
+                                ? tr('Leaves the job')
                                 : '${formatSlot(member.start, member.end)} · ${partners(member)}',
                             background: out ? AppColors.noGoTint : null,
                             leading: ExcludeSemantics(
@@ -187,18 +188,18 @@ class _UnassignSheetState extends State<_UnassignSheet> {
               onPressed: () => setState(
                 () => _leaving.addAll([for (final j in people) j.id]),
               ),
-              child: const Text('Select everyone'),
+              child: Text(tr('Select everyone')),
             )
           else
             const SizedBox(height: 16),
           PillButton(
             leaving.isEmpty
-                ? 'Choose who to unassign'
+                ? tr('Choose who to unassign')
                 : everyone && leaving.length > 2
-                ? 'Unassign everyone'
+                ? tr('Unassign everyone')
                 : leaving.length <= 2
-                ? 'Unassign ${leaving.join(' and ')}'
-                : 'Unassign ${leaving.length} technicians',
+                ? trf('Unassign {0}', [leaving.join(' and ')])
+                : trf('Unassign {0} technicians', [leaving.length]),
             key: const ValueKey('unassign-confirm'),
             busy: _busy,
             onPressed: !canSubmit

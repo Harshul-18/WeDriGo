@@ -7,6 +7,7 @@ import '../../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/basics.dart';
 import '../widgets/sheets.dart';
+import '../../l10n/tr.dart';
 
 /// Hidden panel for the live demo. Open it by long-pressing the WeDriGo title.
 /// Everything here is simulated.
@@ -29,24 +30,24 @@ class _DemoPanel extends StatelessWidget {
       shrinkWrap: true,
       padding: const EdgeInsets.fromLTRB(AppSizes.page, 8, AppSizes.page, 16),
       children: [
-        const Text('Demo controls', style: AppText.title3, textAlign: TextAlign.center),
+        Text(tr('Demo controls'), style: AppText.title3, textAlign: TextAlign.center),
         const SizedBox(height: 4),
-        Text('Demo clock: ${formatDay(now)} ${formatClock(now)}',
+        Text(trf('Demo clock: {0} {1}', [formatDay(now), formatClock(now)]),
             style: AppText.subhead, textAlign: TextAlign.center),
-        const SectionHeader('Demo clock'),
+        SectionHeader(tr('Demo clock')),
         InsetCard(children: [
           for (final minutes in [10, 30, 60])
             ListRow(
-              title: '+$minutes minutes',
-              onTap: () => run(() => app.advanceClock(Duration(minutes: minutes)), 'Clock moved +$minutes min'),
+              title: trf('+{0} minutes', [minutes]),
+              onTap: () => run(() => app.advanceClock(Duration(minutes: minutes)), trf('Clock moved +{0} min', [minutes])),
             ),
-          ListRow(title: 'Reset clock', onTap: () => run(app.resetClock, 'Clock reset')),
+          ListRow(title: tr('Reset clock'), onTap: () => run(app.resetClock, tr('Clock reset'))),
         ]),
-        const SectionHeader('Connection'),
+        SectionHeader(tr('Connection')),
         InsetCard(children: [
           ListRow(
-            title: 'Phone data',
-            detail: phoneDataOff ? 'Off: no forecast downloads, alerts go by SMS' : 'On',
+            title: tr('Phone data'),
+            detail: phoneDataOff ? tr('Off: no forecast downloads, alerts go by SMS') : tr('On'),
             trailing: Switch.adaptive(
               value: !phoneDataOff,
               activeTrackColor: AppColors.go,
@@ -54,27 +55,27 @@ class _DemoPanel extends StatelessWidget {
             ),
           ),
         ]),
-        const SectionHeader('Forecast'),
+        SectionHeader(tr('Forecast')),
         InsetCard(children: [
           ListRow(
-            title: 'Simulate forecast run',
-            detail: 'Synthetic storm 40 min from now (simulated)',
+            title: tr('Simulate forecast run'),
+            detail: tr('Synthetic storm 40 min from now (simulated)'),
             onTap: () async {
               final message = await app.simulateForecastRun();
               if (context.mounted) showToast(context, message);
             },
           ),
         ]),
-        const SectionHeader('Demo data'),
+        SectionHeader(tr('Demo data')),
         InsetCard(children: [
-          ListRow(title: 'Seed demo jobs', onTap: () => run(app.seedDemoJobs, 'Demo jobs added')),
+          ListRow(title: tr('Seed demo jobs'), onTap: () => run(app.seedDemoJobs, tr('Demo jobs added'))),
           ListRow(
-            title: 'Reset demo data',
+            title: tr('Reset demo data'),
             titleStyle: AppText.body.copyWith(color: AppColors.noGo),
-            onTap: () => run(app.resetDemoData, 'Demo data cleared'),
+            onTap: () => run(app.resetDemoData, tr('Demo data cleared')),
           ),
         ]),
-        const SectionFooter('Only for the demo. Push, SMS and the storm are simulated.'),
+        SectionFooter(tr('Only for the demo. Push, SMS and the storm are simulated.')),
       ],
     );
   }

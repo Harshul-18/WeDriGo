@@ -6,6 +6,7 @@ import '../../data/repositories.dart';
 import '../../state/app_state.dart';
 import '../screens/unassign_sheet.dart';
 import '../theme.dart';
+import '../../l10n/tr.dart';
 
 /// A white rounded card. Children are separated by inset lines.
 class InsetCard extends StatelessWidget {
@@ -284,7 +285,7 @@ class BackLink extends StatelessWidget {
         children: [
           Icon(Icons.arrow_back_ios_new, size: 18, color: color),
           const SizedBox(width: 4),
-          Text(label, style: AppText.body.copyWith(color: color)),
+          Text(tr(label), style: AppText.body.copyWith(color: color)),
         ],
       ),
     ),
@@ -318,10 +319,10 @@ bool _direct(AppState app, List<AssignedJob> people) =>
 /// task, or one job).
 String unassignLabel(AppState app, List<AssignedJob> jobs) {
   final people = _withTeams(app, jobs);
-  if (people.length == 1) return 'Unassign ${people.single.assignee}';
+  if (people.length == 1) return trf('Unassign {0}', [people.single.assignee]);
   return _direct(app, people)
-      ? 'Unassign both technicians'
-      : 'Unassign technicians…';
+      ? tr('Unassign both technicians')
+      : tr('Unassign technicians…');
 }
 
 /// Takes [jobs] back and offers Undo, which puts them back unchanged. With
@@ -349,8 +350,8 @@ Future<void> unassignWithUndo(
     messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(
-        const SnackBar(
-          content: Text('A two-person team must be removed together.'),
+        SnackBar(
+          content: Text(tr('A two-person team must be removed together.')),
         ),
       );
     return;
@@ -360,13 +361,12 @@ Future<void> unassignWithUndo(
     ..showSnackBar(
       SnackBar(
         content: Text(
-          '${removed.length > 2 ? 'Unassigned ${removed.length} technicians' : 'Unassigned ${removed.map((m) => m.assignee).join(' and ')}'} '
-          'from ${removed.first.taskLabel}.',
+          trf('{0} from {1}.', [removed.length > 2 ? 'Unassigned ${removed.length} technicians' : 'Unassigned ${removed.map((m) => m.assignee).join(' and ')}', removed.first.taskLabel]),
         ),
         duration: const Duration(seconds: 6),
         persist: false, // never cover the status card for long
         action: SnackBarAction(
-          label: 'Undo',
+          label: tr('Undo'),
           textColor: Colors.white,
           onPressed: () => app.restoreJobs(removed),
         ),
@@ -401,15 +401,14 @@ Future<void> showMessage(BuildContext context, String title, String message) =>
 String describeCheckError(Object e) {
   final text = e.toString();
   if (text.contains('No data signal')) {
-    return 'No data signal, and no saved forecast covers this time. '
-        'Save forecasts while online, or pick a day in the bundled demo data.';
+    return tr('No data signal, and no saved forecast covers this time. Save forecasts while online, or pick a day in the bundled demo data.');
   }
   if (text.contains('no data') ||
       text.contains('returned no data') ||
       text.contains('has no data')) {
     return text;
   }
-  return 'Could not reach the forecast service, and no saved forecast covers this time.';
+  return tr('Could not reach the forecast service, and no saved forecast covers this time.');
 }
 
 /// Wraps a button so a confirmation can pop up right above it instead of at

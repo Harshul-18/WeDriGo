@@ -10,6 +10,7 @@ import '../widgets/start_picker.dart';
 import 'plan_parts.dart';
 import 'plan_screen.dart' show FormRow;
 import 'result_screen.dart';
+import '../../l10n/tr.dart';
 
 /// The technician's Plan tab: task, site and start, then the Check button,
 /// which opens the result screen.
@@ -51,7 +52,7 @@ class _TechnicianPlanScreenState extends State<TechnicianPlanScreen> {
       Navigator.of(context, rootNavigator: true)
           .push(MaterialPageRoute<void>(builder: (_) => ResultScreen(result: result)));
     } catch (e) {
-      if (mounted) showMessage(context, 'Could not check', describeCheckError(e));
+      if (mounted) showMessage(context, tr('Could not check'), describeCheckError(e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -63,7 +64,7 @@ class _TechnicianPlanScreenState extends State<TechnicianPlanScreen> {
     final f = app.form;
     return PlanPage(
       whenRow: FormRow(
-        'Start',
+        tr('Start'),
         trailing: PickerPill(
           key: const ValueKey('start-picker'),
           '${formatRelativeDay(f.day, app.clock.today)}, ${formatMinutes(f.startMinutes)}',
@@ -75,7 +76,7 @@ class _TechnicianPlanScreenState extends State<TechnicianPlanScreen> {
       bottom: Padding(
         padding: const EdgeInsets.fromLTRB(AppSizes.page, 8, AppSizes.page, 12),
         child: PillButton(
-          'Check',
+          tr('Check'),
           key: const ValueKey('check-button'),
           busy: _busy,
           onPressed: app.planTask == null ? null : () => _check(app),

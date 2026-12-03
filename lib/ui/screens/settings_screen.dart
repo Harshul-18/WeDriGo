@@ -7,6 +7,7 @@ import '../theme.dart';
 import '../widgets/basics.dart';
 import 'active_task_screen.dart' show callNumber;
 import 'decision_log_screen.dart';
+import '../../l10n/tr.dart';
 
 /// A phone number: at least 3 digits; only digits, spaces, +, -, ( and ).
 bool isPhoneNumber(String s) =>
@@ -44,7 +45,7 @@ class _PhoneDialogState extends State<_PhoneDialog> {
     final text = _controller.text.trim();
     // Empty removes the number.
     if (text.isNotEmpty && !isPhoneNumber(text)) {
-      setState(() => _error = 'Use digits, spaces and an optional + at the start.');
+      setState(() => _error = tr('Use digits, spaces and an optional + at the start.'));
       return;
     }
     Navigator.of(context).pop(text);
@@ -54,7 +55,7 @@ class _PhoneDialogState extends State<_PhoneDialog> {
   Widget build(BuildContext context) => AlertDialog(
         backgroundColor: AppColors.card,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppSizes.cardRadius)),
-        title: const Text('Supervisor phone', style: AppText.headline),
+        title: Text(tr('Supervisor phone'), style: AppText.headline),
         content: TextField(
           key: const ValueKey('supervisor-phone-field'),
           controller: _controller,
@@ -63,18 +64,18 @@ class _PhoneDialogState extends State<_PhoneDialog> {
           autofillHints: const [AutofillHints.telephoneNumber],
           style: AppText.body,
           decoration: InputDecoration(
-            labelText: 'Phone number',
+            labelText: tr('Phone number'),
             hintText: '+49 151 0000 0103',
             errorText: _error,
           ),
           onSubmitted: (_) => _save(),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(tr('Cancel'))),
           TextButton(
             key: const ValueKey('supervisor-phone-save'),
             onPressed: _save,
-            child: const Text('Save'),
+            child: Text(tr('Save')),
           ),
         ],
       );
@@ -100,32 +101,32 @@ class SettingsScreen extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(AppSizes.page, 8, AppSizes.page, 24),
           children: [
-            const BackLink('Plan'),
-            const LargeTitle('Settings'),
-            const SectionHeader('You'),
+            BackLink(tr('Plan')),
+            LargeTitle(tr('Settings')),
+            SectionHeader(tr('You')),
             InsetCard(children: [
-              ListRow(title: 'Name', value: p.name),
-              ListRow(title: 'Phone', value: p.phone),
-              ListRow(title: 'Role', value: p.role.label),
+              ListRow(title: tr('Name'), value: p.name),
+              ListRow(title: tr('Phone'), value: p.phone),
+              ListRow(title: tr('Role'), value: tr(p.role.label)),
               if (technician)
                 ListRow(
-                  title: 'Site manager',
-                  value: p.managerName.isEmpty ? 'None' : p.managerName,
+                  title: tr('Site manager'),
+                  value: p.managerName.isEmpty ? tr('None') : p.managerName,
                 ),
             ]),
             if (technician) ...[
-              const SectionHeader('Supervisor'),
+              SectionHeader(tr('Supervisor')),
               InsetCard(children: [
                 ListRow(
                   key: const ValueKey('supervisor-phone'),
-                  title: 'Supervisor phone',
-                  value: p.managerPhone.isEmpty ? 'Add number' : p.managerPhone,
+                  title: tr('Supervisor phone'),
+                  value: p.managerPhone.isEmpty ? tr('Add number') : p.managerPhone,
                   chevron: true,
                   onTap: () => _editSupervisorPhone(context, app, p.managerPhone),
                 ),
                 ListRow(
                   key: const ValueKey('call-supervisor'),
-                  title: p.managerName.isEmpty ? 'Call supervisor' : 'Call supervisor (${p.managerName})',
+                  title: p.managerName.isEmpty ? tr('Call supervisor') : trf('Call supervisor ({0})', [p.managerName]),
                   titleStyle: AppText.body.copyWith(fontWeight: FontWeight.w600),
                   leading: const Icon(Icons.phone, color: AppColors.goIcon),
                   enabled: p.managerPhone.isNotEmpty,
@@ -134,24 +135,24 @@ class SettingsScreen extends StatelessWidget {
               ]),
               SectionFooter(
                 p.managerPhone.isEmpty
-                    ? 'Add a number to call your supervisor from here and from the active task.'
-                    : 'Opens your phone app with the number filled in.',
+                    ? tr('Add a number to call your supervisor from here and from the active task.')
+                    : tr('Opens your phone app with the number filled in.'),
               ),
             ],
-            const SectionHeader('Records'),
+            SectionHeader(tr('Records')),
             InsetCard(children: [
               ListRow(
-                title: 'Decision log',
+                title: tr('Decision log'),
                 chevron: true,
                 onTap: () => Navigator.of(context)
                     .push(MaterialPageRoute(builder: (_) => const DecisionLogScreen())),
               ),
             ]),
-            const SectionHeader('Debug'),
+            SectionHeader(tr('Debug')),
             InsetCard(children: [
               ListRow(
-                title: 'Developer mode',
-                detail: 'A bar at the top switches between site manager and technician.',
+                title: tr('Developer mode'),
+                detail: tr('A bar at the top switches between site manager and technician.'),
                 trailing: Switch.adaptive(
                   key: const ValueKey('developer-mode'),
                   value: app.developerMode,
@@ -159,7 +160,7 @@ class SettingsScreen extends StatelessWidget {
                 ),
               ),
               ListRow(
-                title: 'Switch to ${other.label.toLowerCase()} view',
+                title: trf('Switch to {0} view', [tr(other.label).toLowerCase()]),
                 chevron: true,
                 onTap: () async {
                   _backToStart(context);
@@ -167,8 +168,8 @@ class SettingsScreen extends StatelessWidget {
                 },
               ),
               ListRow(
-                title: 'Restart setup',
-                detail: 'Back to the welcome screen. Jobs and the log are kept.',
+                title: tr('Restart setup'),
+                detail: tr('Back to the welcome screen. Jobs and the log are kept.'),
                 chevron: true,
                 onTap: () async {
                   _backToStart(context);
@@ -176,7 +177,7 @@ class SettingsScreen extends StatelessWidget {
                 },
               ),
             ]),
-            const SectionFooter('For testing only. In real use each person has one role.'),
+            SectionFooter(tr('For testing only. In real use each person has one role.')),
           ],
         ),
       ),

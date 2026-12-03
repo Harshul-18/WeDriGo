@@ -17,6 +17,7 @@ import 'plan_screen.dart' show FormRow;
 import 'assign_sheet.dart';
 import 'result_screen.dart';
 import '../widgets/verdict.dart';
+import '../../l10n/tr.dart';
 
 /// The manager's Plan tab, built like the technician's: the same form, a
 /// card with one verdict per day for the next [managerDays] days, and the
@@ -97,11 +98,10 @@ class _ManagerPlanScreenState extends State<ManagerPlanScreen>
         for (final job in jobsNeedingPartners) ...[
           NoticeCard(
             key: ValueKey('second-technician-request-${app.teamKeyOf(job)}'),
-            title: '${job.assignee} needs a second technician',
+            title: trf('{0} needs a second technician', [job.assignee]),
             detail:
-                '${job.taskLabel} at ${job.siteLabel} · ${formatDate(job.start)}. '
-                'Add a teammate before work starts.',
-            actionLabel: 'Add another technician',
+                trf('{0} at {1} · {2}. Add a teammate before work starts.', [job.taskLabel, job.siteLabel, formatDate(job.start)]),
+            actionLabel: tr('Add another technician'),
             staffing: true,
             onAction: () => showAssignSheet(context, null, existingJob: job),
           ),
@@ -110,13 +110,12 @@ class _ManagerPlanScreenState extends State<ManagerPlanScreen>
         for (final r in app.myWeekRequests) ...[
           NoticeCard(
             key: ValueKey('week-request-${r.id}'),
-            title: '${r.technician} asks you to check the week',
+            title: trf('{0} asks you to check the week', [r.technician]),
             detail:
-                '${r.taskLabel} at ${r.siteLabel} is a No-Go on '
-                '${formatDate(r.day)}. Find a day and send ${r.technician} a job.',
+                trf('{0} at {1} is a No-Go on {2}. Find a day and send {3} a job.', [r.taskLabel, r.siteLabel, formatDate(r.day), r.technician]),
             actionLabel: app.openedRequest?.id == r.id
-                ? 'Week shown below'
-                : 'Check the week',
+                ? tr('Week shown below')
+                : tr('Check the week'),
             actionKey: const ValueKey('check-week-request'),
             onAction: app.openedRequest?.id == r.id
                 ? null
@@ -127,7 +126,7 @@ class _ManagerPlanScreenState extends State<ManagerPlanScreen>
         ],
       ],
       whenRow: FormRow(
-        'From',
+        tr('From'),
         trailing: PickerPill(
           key: const ValueKey('from-picker'),
           formatRelativeDay(app.form.day, app.clock.today),
@@ -181,10 +180,10 @@ class _ManagerPlanScreenState extends State<ManagerPlanScreen>
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 SectionHeader(
-                  'Next $managerDays days',
+                  trf('Next {0} days', [managerDays]),
                   trailing: IconButton(
                     key: const ValueKey('verdict-help'),
-                    tooltip: 'What the verdicts mean',
+                    tooltip: tr('What the verdicts mean'),
                     icon: const Icon(
                       Icons.info_outline_rounded,
                       color: AppColors.text,
@@ -196,7 +195,7 @@ class _ManagerPlanScreenState extends State<ManagerPlanScreen>
                 SectionNote(_hoursNote(week)),
                 if (week.regionalNote case final regionalNote?)
                   SectionNote(regionalNote),
-                const SectionHeader('All tasks, same days'),
+                SectionHeader(tr('All tasks, same days')),
                 _AllTasksCard(week: week),
               ],
             ),
@@ -218,16 +217,16 @@ class _SourceLine extends StatelessWidget {
     final String text;
     final IconData icon;
     if (snap.synthetic) {
-      text = 'Test data, not a real forecast';
+      text = tr('Test data, not a real forecast');
       icon = Icons.science_outlined;
     } else if (snap.bundled) {
-      text = 'Bundled demo forecast, not live';
+      text = tr('Bundled demo forecast, not live');
       icon = Icons.inventory_2_outlined;
     } else if (snap.fromCache) {
-      text = 'Offline: saved forecast from ${formatDayTime(snap.fetchedAt)}';
+      text = trf('Offline: saved forecast from {0}', [formatDayTime(snap.fetchedAt)]);
       icon = Icons.cloud_off_rounded;
     } else {
-      text = 'Live forecast · loaded ${formatClock(snap.fetchedAt)}';
+      text = trf('Live forecast · loaded {0}', [formatClock(snap.fetchedAt)]);
       icon = Icons.cloud_done_outlined;
     }
     return Padding(
@@ -269,8 +268,7 @@ String _hoursNote(WeekResult week) {
   final day = week.days.first.day;
   final start = AppState.workStart(day);
   final zone = toSiteTime(start).timeZoneName;
-  return 'Times are local site time ($zone). Working hours '
-      '${formatClock(start)}–${formatClock(AppState.workEnd(day))}.';
+  return trf('Times are local site time ({0}). Working hours {1}–{2}.', [zone, formatClock(start), formatClock(AppState.workEnd(day))]);
 }
 
 /// One yellow-dot line under a day: the weather turns after the work.
@@ -310,9 +308,9 @@ class AssigneeLine extends StatelessWidget {
   const AssigneeLine(this.jobs, {super.key});
 
   static String _state(AssignedStatus s) => switch (s) {
-    AssignedStatus.isNew => 'not opened yet',
-    AssignedStatus.planned => 'seen',
-    AssignedStatus.done => 'done',
+    AssignedStatus.isNew => tr('not opened yet'),
+    AssignedStatus.planned => tr('seen'),
+    AssignedStatus.done => tr('done'),
   };
 
   @override
@@ -386,28 +384,28 @@ class _BestDayCard extends StatelessWidget {
     String? note;
     switch (status) {
       case WorkStatus.checking:
-        title = 'Checking the forecast…';
+        title = tr('Checking the forecast…');
         line = null;
       case WorkStatus.unknown:
-        title = 'Cannot check';
-        line = error ?? 'Could not get the forecast.';
+        title = tr('Cannot check');
+        line = error ?? tr('Could not get the forecast.');
       default:
         if (checked == 0) {
-          title = 'No forecast data';
-          line = 'Pick a later From day.';
+          title = tr('No forecast data');
+          line = tr('Pick a later From day.');
         } else if (best == null) {
-          title = 'No safe day';
+          title = tr('No safe day');
           line =
-              'No ${windowText(week!.task).toLowerCase()} window on the $checked checked days';
+              trf('No {0} window on the {1} checked days', [windowText(week!.task).toLowerCase(), checked]);
         } else {
           final slot = best!.assessment!.workSlot!;
-          title = 'Best day: ${formatDate(best!.day)}';
+          title = trf('Best day: {0}', [formatDate(best!.day)]);
           line = formatSlot(slot.start, slot.end);
         }
         // Best of what was checked, not of the whole week.
         if (partial && checked > 0) {
           note =
-              'Only $checked of ${week!.days.length} days have forecast data.';
+              trf('Only {0} of {1} days have forecast data.', [checked, week!.days.length]);
         }
     }
     final hasDay = status.isVerdict && best != null;
@@ -470,7 +468,7 @@ class _BestDayCard extends StatelessWidget {
                           ),
                         if (hasDay && best!.assessment!.caution)
                           Text(
-                            '${best!.assessment!.tightMargins.first.rule.label} close to the limit',
+                            trf('{0} close to the limit', [best!.assessment!.tightMargins.first.rule.label]),
                             style: AppText.subhead,
                           ),
                         if (best?.turn case final turn? when hasDay)
@@ -498,7 +496,7 @@ class _BestDayCard extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
               child: PillButton(
-                'Try again',
+                tr('Try again'),
                 key: const ValueKey('retry-week'),
                 style: PillStyle.tinted,
                 onPressed: onRetry,
@@ -510,7 +508,7 @@ class _BestDayCard extends StatelessWidget {
               child: ToastAnchor(
                 child: Builder(
                   builder: (anchor) => PillButton(
-                    'Assign ${formatDate(best!.day)}',
+                    trf('Assign {0}', [formatDate(best!.day)]),
                     key: const ValueKey('assign-best-day'),
                     onPressed: () => onAssign!(anchor),
                   ),
@@ -567,7 +565,6 @@ class _DayRow extends StatelessWidget {
     this.onTap,
   });
 
-  static const _weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
   @override
   Widget build(BuildContext context) {
@@ -575,9 +572,9 @@ class _DayRow extends StatelessWidget {
     final status = _shown(a == null ? WorkStatus.unknown : WorkStatus.of(a));
     final slot = a?.workSlot;
     final window = a == null
-        ? 'No forecast data'
+        ? tr('No forecast data')
         : slot == null
-        ? 'No safe window'
+        ? tr('No safe window')
         : formatSlot(slot.start, slot.end);
     // Only a day that is not a clean Go needs a reason. A Go close to a limit
     // names the limit.
@@ -585,7 +582,7 @@ class _DayRow extends StatelessWidget {
     if (a == null || (a.decision == Decision.go && !a.caution)) {
       reason = null;
     } else if (a.decision == Decision.go) {
-      reason = '${a.tightMargins.first.rule.label} close to the limit';
+      reason = trf('{0} close to the limit', [a.tightMargins.first.rule.label]);
     } else {
       reason = dayReason(a);
     }
@@ -613,7 +610,7 @@ class _DayRow extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(_weekdays[d.weekday - 1], style: AppText.headline),
+                      Text(formatWeekdayShort(d), style: AppText.headline),
                       Text(
                         formatDate(d).substring(4),
                         style: AppText.subhead.copyWith(
@@ -672,7 +669,6 @@ class _AllTasksCard extends StatelessWidget {
   final WeekResult week;
   const _AllTasksCard({required this.week});
 
-  static const _weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
   @override
   Widget build(BuildContext context) {
@@ -693,7 +689,7 @@ class _AllTasksCard extends StatelessWidget {
               const Expanded(child: SizedBox()),
               cells([
                 for (final d in days)
-                  Text(_weekdays[d.weekday - 1], style: AppText.footnote),
+                  Text(formatWeekdayShort(d), style: AppText.footnote),
               ]),
             ],
           ),
@@ -708,7 +704,7 @@ class _AllTasksCard extends StatelessWidget {
             return Semantics(
               selected: selected,
               label:
-                  '${t.label}: ${[for (final (i, a) in verdicts.indexed) '${_weekdays[days[i].weekday - 1]} ${a?.decision.label ?? 'no data'}'].join(', ')}',
+                  '${t.label}: ${[for (final (i, a) in verdicts.indexed) '${formatWeekdayShort(days[i])} ${a == null ? tr('no data') : tr(a.decision.label)}'].join(', ')}',
               child: Material(
                 color: selected ? AppColors.accentTint : Colors.transparent,
                 child: InkWell(

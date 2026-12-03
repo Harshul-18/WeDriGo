@@ -10,6 +10,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/rules.dart' show Role;
+import '../l10n/tr.dart';
 
 /// The user of this phone: one person with one role.
 ///
@@ -83,7 +84,9 @@ class WeekRequest {
   final String siteId;
   final String siteLabel;
   final String taskId;
-  final String taskLabel;
+  /// Saved in English; [taskLabel] is it in the current language.
+  final String taskLabelEn;
+  String get taskLabel => tr(taskLabelEn);
 
   /// The local day the technician wanted; the manager's week starts here.
   final DateTime day;
@@ -99,11 +102,11 @@ class WeekRequest {
     required this.siteId,
     required this.siteLabel,
     required this.taskId,
-    required this.taskLabel,
+    required String taskLabel,
     required this.day,
     required this.sentAt,
     this.closedAt,
-  });
+  }) : taskLabelEn = taskLabel;
 
   bool get open => closedAt == null;
 
@@ -114,7 +117,7 @@ class WeekRequest {
     'siteId': siteId,
     'siteLabel': siteLabel,
     'taskId': taskId,
-    'taskLabel': taskLabel,
+    'taskLabel': taskLabelEn,
     'day': day.toIso8601String(),
     'sentAt': sentAt.toIso8601String(),
     'closedAt': closedAt?.toIso8601String(),
@@ -169,7 +172,9 @@ class AssignedJob {
   final String siteId;
   final String siteLabel;
   final String taskId;
-  final String taskLabel;
+  /// Saved in English; [taskLabel] is it in the current language.
+  final String taskLabelEn;
+  String get taskLabel => tr(taskLabelEn);
   final DateTime start;
   final DateTime end;
   final String from;
@@ -187,7 +192,7 @@ class AssignedJob {
     required this.siteId,
     required this.siteLabel,
     required this.taskId,
-    required this.taskLabel,
+    required String taskLabel,
     required this.start,
     required this.end,
     required this.from,
@@ -195,7 +200,7 @@ class AssignedJob {
     this.status = AssignedStatus.isNew,
     this.doneAt,
     this.simulated = false,
-  });
+  }) : taskLabelEn = taskLabel;
 
   Duration get needs => end.difference(start);
   String get teamKey => teamId ?? id;
@@ -207,7 +212,7 @@ class AssignedJob {
     'siteId': siteId,
     'siteLabel': siteLabel,
     'taskId': taskId,
-    'taskLabel': taskLabel,
+    'taskLabel': taskLabelEn,
     'start': start.toIso8601String(),
     'end': end.toIso8601String(),
     'from': from,

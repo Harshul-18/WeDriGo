@@ -19,6 +19,7 @@ import '../widgets/verdict.dart';
 import 'assign_sheet.dart';
 import 'plan_parts.dart' show WorkStatus, sourceNote;
 import 'plan_screen.dart' show needsText;
+import '../../l10n/tr.dart';
 
 /// Go, Delay or No-Go in the "Banner" layout: a big coloured header with
 /// the verdict and window, the reason, and a timeline.
@@ -180,8 +181,8 @@ class _ResultScreenState extends State<ResultScreen> {
         (jobId != null && !app.hasTwoTechnicians(jobId))) {
       await showMessage(
         context,
-        'Second technician needed',
-        'A second technician must be assigned before this task can start.',
+        tr('Second technician needed'),
+        tr('A second technician must be assigned before this task can start.'),
       );
       return;
     }
@@ -199,9 +200,9 @@ class _ResultScreenState extends State<ResultScreen> {
     final task = a.task;
     final site = a.site;
     final details = <String>[
-      'Work slot: ${formatDayTime(slot.start)}–${formatClock(slot.end)} (local time at the site)',
-      'Site: ${site.label} (${site.lat.toStringAsFixed(4)}, ${site.lon.toStringAsFixed(4)})',
-      'WeDriGo at export: ${WorkStatus.of(a).text}. ${actionLine(a)}',
+      trf('Work slot: {0}–{1} (local time at the site)', [formatDayTime(slot.start), formatClock(slot.end)]),
+      trf('Site: {0} ({1}, {2})', [site.label, site.lat.toStringAsFixed(4), site.lon.toStringAsFixed(4)]),
+      trf('WeDriGo at export: {0}. {1}', [WorkStatus.of(a).text, actionLine(a)]),
       ...reasonRows(a).map((r) => '- $r'),
       needsText(task),
     ];
@@ -232,13 +233,12 @@ class _ResultScreenState extends State<ResultScreen> {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppSizes.cardRadius),
         ),
-        title: const Text(
-          'Save to your calendar too?',
+        title: Text(
+          tr('Save to your calendar too?'),
           style: AppText.headline,
         ),
         content: Text(
-          '${a.task.label}, ${formatDayTime(slot.start)}–${formatClock(slot.end)} '
-          'goes to My jobs. You can also add it to your calendar.',
+          trf('{0}, {1}–{2} goes to My jobs. You can also add it to your calendar.', [a.task.label, formatDayTime(slot.start), formatClock(slot.end)]),
           style: AppText.body,
         ),
         actions: [
@@ -246,7 +246,7 @@ class _ResultScreenState extends State<ResultScreen> {
             key: const ValueKey('jobs-only'),
             onPressed: () => Navigator.of(dialogContext).pop(false),
             child: Text(
-              'Only My jobs',
+              tr('Only My jobs'),
               style: AppText.headline.copyWith(color: AppColors.secondary),
             ),
           ),
@@ -254,7 +254,7 @@ class _ResultScreenState extends State<ResultScreen> {
             key: const ValueKey('add-to-calendar'),
             onPressed: () => Navigator.of(dialogContext).pop(true),
             child: Text(
-              'Add to calendar',
+              tr('Add to calendar'),
               style: AppText.headline.copyWith(color: AppColors.accent),
             ),
           ),
@@ -271,10 +271,10 @@ class _ResultScreenState extends State<ResultScreen> {
     showToast(
       context,
       !calendar
-          ? 'Saved to My jobs: ${a.task.label}, $when.'
+          ? trf('Saved to My jobs: {0}, {1}.', [a.task.label, when])
           : exported
-          ? 'Saved to My jobs and your calendar: ${a.task.label}, $when.'
-          : 'Saved to My jobs. Calendar export is not available on this device yet.',
+          ? trf('Saved to My jobs and your calendar: {0}, {1}.', [a.task.label, when])
+          : tr('Saved to My jobs. Calendar export is not available on this device yet.'),
     );
     Navigator.of(context).maybePop();
   }
@@ -291,17 +291,16 @@ class _ResultScreenState extends State<ResultScreen> {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppSizes.cardRadius),
         ),
-        title: const Text('Start the task now?', style: AppText.headline),
+        title: Text(tr('Start the task now?'), style: AppText.headline),
         content: Text(
-          '${a.task.label} at ${a.site.label}.\n'
-          'Work ${formatSlot(slot.start, slot.end)}, be down by ${formatClock(slot.end)}.',
+          trf('{0} at {1}.\nWork {2}, be down by {3}.', [a.task.label, a.site.label, formatSlot(slot.start, slot.end), formatClock(slot.end)]),
           style: AppText.body,
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
             child: Text(
-              'Cancel',
+              tr('Cancel'),
               style: AppText.headline.copyWith(color: AppColors.secondary),
             ),
           ),
@@ -309,7 +308,7 @@ class _ResultScreenState extends State<ResultScreen> {
             key: const ValueKey('confirm-start-button'),
             onPressed: () => Navigator.of(dialogContext).pop(true),
             child: Text(
-              'Start now',
+              tr('Start now'),
               style: AppText.headline.copyWith(color: AppColors.accent),
             ),
           ),
@@ -338,7 +337,7 @@ class _ResultScreenState extends State<ResultScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _rechecking = false);
-      showMessage(context, 'Could not check', e.toString());
+      showMessage(context, tr('Could not check'), e.toString());
     }
   }
 
@@ -376,23 +375,23 @@ class _ResultScreenState extends State<ResultScreen> {
       case Decision.go:
         big = formatSlot(slot!.start, slot.end);
         small = manager
-            ? 'Work must end by ${formatClock(slot.end)}'
-            : 'Be down by ${formatClock(slot.end)}';
+            ? trf('Work must end by {0}', [formatClock(slot.end)])
+            : trf('Be down by {0}', [formatClock(slot.end)]);
       case Decision.delay:
         big = formatSlot(slot!.start, slot.end);
         small = manager
-            ? 'Weather allows a later start · work must end by ${formatClock(slot.end)}'
-            : 'Not at ${formatClock(a.plannedStart)} · down by ${formatClock(slot.end)}';
+            ? trf('Weather allows a later start · work must end by {0}', [formatClock(slot.end)])
+            : trf('Not at {0} · down by {1}', [formatClock(a.plannedStart), formatClock(slot.end)]);
       case Decision.noGo:
-        big = 'No safe window';
+        big = tr('No safe window');
         small = widget.forManager
-            ? 'In working hours'
-            : 'In the next ${hours.inHours} hours';
+            ? tr('In working hours')
+            : trf('In the next {0} hours', [hours.inHours]);
     }
     final String shownSmall = _moved != null && slot != null
         ? (_movedOk
-              ? 'Moved by you · all limits hold · ends ${formatClock(slot.end)}'
-              : 'A limit breaks in this slot')
+              ? trf('Moved by you · all limits hold · ends {0}', [formatClock(slot.end)])
+              : tr('A limit breaks in this slot'))
         : small;
 
     // The manager sees the whole day; the technician the next 24 hours.
@@ -438,7 +437,7 @@ class _ResultScreenState extends State<ResultScreen> {
                     fit: BoxFit.scaleDown,
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      checked.decision.label.toUpperCase(),
+                      tr(checked.decision.label.toUpperCase()),
                       style: TextStyle(
                         fontFamily: 'Inter',
                         fontSize: 80,
@@ -513,7 +512,7 @@ class _ResultScreenState extends State<ResultScreen> {
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
-                                'Second technician needed',
+                                tr('Second technician needed'),
                                 style: AppText.headline.copyWith(
                                   color: AppColors.staffingText,
                                 ),
@@ -524,8 +523,8 @@ class _ResultScreenState extends State<ResultScreen> {
                         const SizedBox(height: 6),
                         Text(
                           assignedJobId == null
-                              ? 'A second technician must be assigned before you can start this task.'
-                              : 'A second technician must join this job before you can start.',
+                              ? tr('A second technician must be assigned before you can start this task.')
+                              : tr('A second technician must join this job before you can start.'),
                           style: AppText.body,
                         ),
                       ],
@@ -538,7 +537,7 @@ class _ResultScreenState extends State<ResultScreen> {
                   from: timelineFrom,
                   to: timelineTo,
                   slot: slot,
-                  startLabel: widget.forManager ? '00:00' : 'Start',
+                  startLabel: widget.forManager ? '00:00' : tr('Start'),
                   onSlotDrag: _canMoveSlot ? _dragSlot : null,
                   onSlotDragEnd: _canMoveSlot ? _endDrag : null,
                   slotMin: checked.plannedStart,
@@ -571,12 +570,12 @@ class _ResultScreenState extends State<ResultScreen> {
                       showToast(
                         context,
                         ok
-                            ? 'Calendar file saved: ${a.task.label}, ${formatDayTime(slot.start)}.'
-                            : 'Could not save the calendar file.',
+                            ? trf('Calendar file saved: {0}, {1}.', [a.task.label, formatDayTime(slot.start)])
+                            : tr('Could not save the calendar file.'),
                       );
                     },
                     icon: const Icon(Icons.event_rounded),
-                    label: const Text('Add to calendar'),
+                    label: Text(tr('Add to calendar')),
                   ),
                 ],
               ],
@@ -600,16 +599,16 @@ class _ResultScreenState extends State<ResultScreen> {
             children: [
               if (widget.forManager && slot == null) ...[
                 if (needsPartner != null) ...[
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.only(bottom: 8),
                     child: Text(
-                      'Add a second technician to this job before it can start.',
+                      tr('Add a second technician to this job before it can start.'),
                       textAlign: TextAlign.center,
                       style: AppText.subhead,
                     ),
                   ),
                   PillButton(
-                    'Add another technician',
+                    tr('Add another technician'),
                     key: const ValueKey('add-second-technician'),
                     style: PillStyle.tinted,
                     onPressed: () => showAssignSheet(
@@ -623,13 +622,13 @@ class _ResultScreenState extends State<ResultScreen> {
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
                     child: Text(
-                      'Nothing to assign: no safe ${formatDuration(a.required)} window on this day.',
+                      trf('Nothing to assign: no safe {0} window on this day.', [formatDuration(a.required)]),
                       textAlign: TextAlign.center,
                       style: AppText.subhead,
                     ),
                   ),
                   PillButton(
-                    'Pick another day',
+                    tr('Pick another day'),
                     key: const ValueKey('pick-another-day'),
                     style: PillStyle.tinted,
                     onPressed: () => Navigator.of(context).maybePop(),
@@ -640,10 +639,10 @@ class _ResultScreenState extends State<ResultScreen> {
                   child: Builder(
                     builder: (anchor) => PillButton(
                       needsPartner != null
-                          ? 'Add another technician'
+                          ? tr('Add another technician')
                           : _moved == null
-                          ? 'Assign to a technician'
-                          : 'Assign ${formatSlot(slot!.start, slot.end)}',
+                          ? tr('Assign to a technician')
+                          : trf('Assign {0}', [formatSlot(slot!.start, slot.end)]),
                       key: const ValueKey('assign-day'),
                       onPressed: !_movedOk
                           ? null
@@ -683,22 +682,22 @@ class _ResultScreenState extends State<ResultScreen> {
                   ),
               ] else if (_canStart || (pairingNeeded && slot != null)) ...[
                 PillButton(
-                  'Start task at ${formatClock(slot!.start)}',
+                  trf('Start task at {0}', [formatClock(slot!.start)]),
                   busy: _starting,
                   color: _canStart ? AppColors.accent : AppColors.grey,
                   onPressed: _canStart
                       ? _confirmStart
                       : () => showMessage(
                           context,
-                          'Second technician needed',
-                          'Another technician needs to be assigned before you can start.',
+                          tr('Second technician needed'),
+                          tr('Another technician needs to be assigned before you can start.'),
                         ),
                 ),
               ] else if (pairingNeeded) ...[
                 const SizedBox(height: AppSizes.touch),
               ] else
                 PillButton(
-                  'Ask ${app.managerName} to check the week',
+                  trf('Ask {0} to check the week', [app.managerName]),
                   key: const ValueKey('ask-manager'),
                   onPressed: () async {
                     final sent = await app.askManagerToCheckWeek(a);
@@ -706,8 +705,8 @@ class _ResultScreenState extends State<ResultScreen> {
                     showToast(
                       context,
                       sent
-                          ? 'Sent to ${app.managerName} in WeDriGo. Their job for you will appear in My jobs.'
-                          : 'Already sent. ${app.managerName} has not answered yet.',
+                          ? trf('Sent to {0} in WeDriGo. Their job for you will appear in My jobs.', [app.managerName])
+                          : trf('Already sent. {0} has not answered yet.', [app.managerName]),
                     );
                   },
                 ),
@@ -725,7 +724,7 @@ class _ResultScreenState extends State<ResultScreen> {
                   ),
                   onPressed: _savingLater ? null : () => _startLater(app),
                   icon: const Icon(Icons.schedule_rounded),
-                  label: const Text('Start later'),
+                  label: Text(tr('Start later')),
                 ),
             ],
           ),
@@ -765,11 +764,11 @@ class _YellowWarningCard extends StatelessWidget {
     if (step == null && nearby.isEmpty) {
       next = null;
     } else if (slot != null) {
-      next = 'Next suitable start: ${formatDayTime(slot.start)}.';
+      next = trf('Next suitable start: {0}.', [formatDayTime(slot.start)]);
     } else if (result.suggestionError != null) {
-      next = "We couldn't check for another time just now. Please try again later.";
+      next = tr('We couldn\'t check for another time just now. Please try again later.');
     } else {
-      next = 'No suitable start time was found in the coming days.';
+      next = tr('No suitable start time was found in the coming days.');
     }
     return Container(
       key: const ValueKey('yellow-warning'),
@@ -787,7 +786,7 @@ class _YellowWarningCard extends StatelessWidget {
               const StatusDot(AppColors.warning),
               const SizedBox(width: 10),
               Text(
-                'Weather warning',
+                tr('Weather warning'),
                 style: AppText.headline.copyWith(color: AppColors.warningText),
               ),
             ],
@@ -795,8 +794,7 @@ class _YellowWarningCard extends StatelessWidget {
           if (step != null) ...[
             const SizedBox(height: 6),
             Text(
-              'The weather may become unsafe around your planned work, starting at '
-              '${formatDayTime(step.time)}. Please check again before you begin; forecasts can change.',
+              trf('The weather may become unsafe around your planned work, starting at {0}. Please check again before you begin; forecasts can change.', [formatDayTime(step.time)]),
               style: AppText.body,
             ),
           ],
@@ -819,7 +817,7 @@ class _YellowWarningCard extends StatelessWidget {
           if (slot != null && onUseSuggestion != null) ...[
             const SizedBox(height: 12),
             PillButton(
-              'Use suggested time',
+              tr('Use suggested time'),
               style: PillStyle.tinted,
               color: AppColors.warningText,
               busy: busy,
@@ -868,14 +866,14 @@ class _LimitTable extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
             child: Text(
               broken == 0
-                  ? 'All ${all.length} limits hold${slot == null ? '' : ' during the work'}'
-                  : '$broken of ${all.length} limits break${slot == null ? '' : ' during the work'}',
+                  ? trf('All {0} limits hold{1}', [all.length, slot == null ? '' : ' during the work'])
+                  : trf('{0} of {1} limits break{2}', [broken, all.length, slot == null ? '' : ' during the work']),
               style: AppText.title3,
             ),
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: Text('Worst forecast value, $range', style: AppText.subhead),
+            child: Text(trf('Worst forecast value, {0}', [range]), style: AppText.subhead),
           ),
           for (var i = 0; i < all.length; i++) ...[
             if (i > 0)
@@ -924,7 +922,7 @@ class _LimitRow extends StatelessWidget {
         : '${formatNumber(s.worst!)}${r.unitShown}';
     final String detail;
     if (s.worst == null) {
-      detail = 'No forecast value';
+      detail = tr('No forecast value');
     } else if (s.breaks) {
       final from = formatClock(s.firstBreak!);
       final to = formatClock(s.lastBreak!.add(forecastStep));
@@ -933,8 +931,8 @@ class _LimitRow extends StatelessWidget {
           '${s.broken < s.lastBreak!.add(forecastStep).difference(s.firstBreak!) ? ' (on and off, ${formatDuration(s.broken)})' : ''}';
     } else {
       final base = s.tight
-          ? 'Close to the limit at ${formatClock(s.worstTime!)}'
-          : 'Holds $range';
+          ? trf('Close to the limit at {0}', [formatClock(s.worstTime!)])
+          : trf('Holds {0}', [range]);
       final l = later;
       final end = slotEnd;
       // Breaks after the work: say when, so "holds" is not read as all day.
@@ -944,7 +942,7 @@ class _LimitRow extends StatelessWidget {
           : null;
       detail = after == null
           ? base
-          : '$base · ${s.breakWord} from ${formatClock(after)}';
+          : trf('{0} · {1} from {2}', [base, s.breakWord, formatClock(after)]);
     }
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
@@ -987,7 +985,7 @@ class _LimitRow extends StatelessWidget {
               ),
               const SizedBox(height: 2),
               Text(
-                'limit ${r.limitShown}',
+                trf('limit {0}', [r.limitShown]),
                 style: AppText.subhead.copyWith(fontFeatures: tabularFigures),
               ),
             ],

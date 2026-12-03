@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/engine.dart';
 import '../theme.dart';
+import '../../l10n/tr.dart';
 
 /// The glare-proof fill for a verdict. Black text on it reads at 8:1 or
 /// better; white text on the light status tones did not (2.2:1 on green).
@@ -25,7 +26,7 @@ class VerdictBadge extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(8)),
       child: Text(
-        d == null ? 'NO DATA' : d.label.toUpperCase(),
+        d == null ? tr('NO DATA') : tr(d.label.toUpperCase()),
         style: const TextStyle(fontFamily: 'Inter', fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.text),
       ),
     );

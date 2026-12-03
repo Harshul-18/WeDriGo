@@ -11,6 +11,7 @@ import '../widgets/basics.dart';
 import '../widgets/buttons.dart';
 import '../widgets/sheets.dart';
 import '../widgets/verdict.dart';
+import '../../l10n/tr.dart';
 
 /// [turn]: weather that breaks a limit soon after the slot, shown so the
 /// manager assigns knowing it. [anchor]: a context inside the [ToastAnchor]
@@ -100,7 +101,7 @@ class _AssignSheetState extends State<_AssignSheet> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const SheetHeader('Assign job'),
+          SheetHeader(tr('Assign job')),
           Text(
             '$taskLabel · ${formatDay(slot.start)} · ${formatSlot(slot.start, slot.end)}',
             style: AppText.headline.copyWith(fontFeatures: tabularFigures),
@@ -117,8 +118,8 @@ class _AssignSheetState extends State<_AssignSheet> {
                 VerdictBadge(a.decision),
                 Text(
                   a.caution
-                      ? '${a.tightMargins.first.rule.label} close to the limit'
-                      : 'All limits hold during the work',
+                      ? trf('{0} close to the limit', [a.tightMargins.first.rule.label])
+                      : tr('All limits hold during the work'),
                   style: AppText.subhead,
                 ),
               ],
@@ -133,7 +134,7 @@ class _AssignSheetState extends State<_AssignSheet> {
                   const SizedBox(width: 6),
                   Flexible(
                     child: Text(
-                      '${turnText(turn)}: the work must end on time.',
+                      trf('{0}: the work must end on time.', [turnText(turn)]),
                       style: AppText.subhead.copyWith(
                         color: AppColors.warningText,
                         fontWeight: FontWeight.w600,
@@ -161,8 +162,8 @@ class _AssignSheetState extends State<_AssignSheet> {
                     padding: const EdgeInsets.only(left: 16, bottom: 6),
                     child: Text(
                       existingJob == null
-                          ? 'Tap technicians to add them to the team.'
-                          : 'Tap a technician to add them to the team.',
+                          ? tr('Tap technicians to add them to the team.')
+                          : tr('Tap a technician to add them to the team.'),
                       style: AppText.footnote,
                     ),
                   ),
@@ -172,12 +173,12 @@ class _AssignSheetState extends State<_AssignSheet> {
                         () {
                           final alreadyAssigned = onJob.contains(name);
                           final busy = alreadyAssigned
-                              ? 'Already on this job'
+                              ? tr('Already on this job')
                               : app.busyReason(name, slot);
                           final picked = _people.contains(name);
                           // Only what matters for the choice: busy, or this phone.
                           final detail = [
-                            if (name == me) 'This phone, for testing',
+                            if (name == me) tr('This phone, for testing'),
                             ?busy,
                           ].join(' · ');
                           final enabled = busy == null || picked;
@@ -191,8 +192,8 @@ class _AssignSheetState extends State<_AssignSheet> {
                               hint: !enabled
                                   ? null
                                   : picked
-                                  ? 'Double tap to remove from the team'
-                                  : 'Double tap to add to the team',
+                                  ? tr('Double tap to remove from the team')
+                                  : tr('Double tap to add to the team'),
                               child: ListRow(
                                 title: name,
                                 titleStyle: on
@@ -236,15 +237,15 @@ class _AssignSheetState extends State<_AssignSheet> {
           PillButton(
             existingJob != null
                 ? (_people.isEmpty
-                      ? 'Choose a technician'
+                      ? tr('Choose a technician')
                       : missing > 0
-                      ? 'Select $missing more'
+                      ? trf('Select {0} more', [missing])
                       : _people.length == 1
-                      ? 'Add technician'
-                      : 'Add ${_people.length} technicians')
+                      ? tr('Add technician')
+                      : trf('Add {0} technicians', [_people.length]))
                 : (missing > 0
-                      ? 'Select $missing more technician${missing == 1 ? '' : 's'}'
-                      : 'Assign ${_people.length} technicians'),
+                      ? (missing == 1 ? tr('Select 1 more technician') : trf('Select {0} more technicians', [missing]))
+                      : trf('Assign {0} technicians', [_people.length])),
             onPressed: !canSubmit
                 ? null
                 : () async {
@@ -262,7 +263,7 @@ class _AssignSheetState extends State<_AssignSheet> {
                       if (context.mounted) {
                         showMessage(
                           context,
-                          'Could not assign',
+                          tr('Could not assign'),
                           error.message.toString(),
                         );
                       }
@@ -271,7 +272,7 @@ class _AssignSheetState extends State<_AssignSheet> {
                       if (context.mounted) {
                         showMessage(
                           context,
-                          'Could not assign',
+                          tr('Could not assign'),
                           error.message.toString(),
                         );
                       }
@@ -280,15 +281,15 @@ class _AssignSheetState extends State<_AssignSheet> {
                     if (!context.mounted) return;
                     Navigator.of(context).pop();
                     final message = existingJob == null
-                        ? 'Assigned to ${names.join(' and ')}.'
-                        : 'Added ${names.join(' and ')} to this job.';
+                        ? trf('Assigned to {0}.', [names.join(' and ')])
+                        : trf('Added {0} to this job.', [names.join(' and ')]);
                     // Above the button that opened the sheet, once the sheet
                     // is gone and the page has laid out the new state.
                     WidgetsBinding.instance.addPostFrameCallback((_) {
                       showToastAbove(
                         widget.anchor,
                         message,
-                        actionLabel: existingJob == null ? 'Undo' : null,
+                        actionLabel: existingJob == null ? tr('Undo') : null,
                         onAction: existingJob == null
                             ? () => app.unassignTeam(jobs.first.id)
                             : null,
@@ -325,10 +326,10 @@ class _TeamSummary extends StatelessWidget {
     final size = onJob.length + selected.length;
     final ready = missing <= 0;
     final status = ready
-        ? 'Team of $size ready'
+        ? trf('Team of {0} ready', [size])
         : size == 0
-        ? 'Pick at least ${AppState.minTeamSize} technicians'
-        : 'Pick $missing more: technicians never work alone';
+        ? trf('Pick at least {0} technicians', [AppState.minTeamSize])
+        : trf('Pick {0} more: technicians never work alone', [missing]);
     final names = [...onJob, ...selected];
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
@@ -343,8 +344,8 @@ class _TeamSummary extends StatelessWidget {
           Semantics(
             liveRegion: true,
             label: names.isEmpty
-                ? 'Team: nobody picked yet. $status.'
-                : 'Team: ${names.join(', ')}. $status.',
+                ? trf('Team: nobody picked yet. {0}.', [status])
+                : trf('Team: {0}. {1}.', [names.join(', '), status]),
             child: ExcludeSemantics(
               child: Row(
                 children: [
@@ -383,7 +384,7 @@ class _TeamSummary extends StatelessWidget {
                 for (final name in onJob)
                   Chip(
                     avatar: const Icon(Icons.lock_outline, size: 16),
-                    label: Text('$name · on job'),
+                    label: Text(trf('{0} · on job', [name])),
                     labelStyle: AppText.footnote.copyWith(
                       color: AppColors.text,
                     ),
@@ -400,7 +401,7 @@ class _TeamSummary extends StatelessWidget {
                     backgroundColor: AppColors.card,
                     side: const BorderSide(color: AppColors.accent),
                     deleteIcon: const Icon(Icons.close, size: 18),
-                    deleteButtonTooltipMessage: 'Remove $name from the team',
+                    deleteButtonTooltipMessage: trf('Remove {0} from the team', [name]),
                     onDeleted: () => onRemove(name),
                   ),
               ],

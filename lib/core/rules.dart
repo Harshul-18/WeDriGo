@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart' show rootBundle;
 
 import 'format.dart';
+import '../l10n/tr.dart';
 
 enum Role {
   technician('Site technician'),
@@ -83,11 +84,16 @@ class LimitRule {
     this.extra = false,
   });
 
+  /// The limit's name in the current language.
   String get label {
-    if (labelOverride != null) return labelOverride!;
+    final override = labelOverride;
+    if (override != null) {
+      final hook = RegExp(r'^Gust at (.+) m hook height$').firstMatch(override);
+      return hook == null ? tr(override) : trf('Gust at {0} m hook height', [hook.group(1)]);
+    }
     // Tasks have an upper and a lower temperature limit; name them apart.
-    if (variable == 't_2m') return isUpperLimit ? 'Max temperature' : 'Min temperature';
-    return variableLabels[variable] ?? variable;
+    if (variable == 't_2m') return tr(isUpperLimit ? 'Max temperature' : 'Min temperature');
+    return tr(variableLabels[variable] ?? variable);
   }
 
   /// The forecast variable this limit reads.
@@ -189,7 +195,10 @@ class TaskSettings {
 /// A task with the continuous weather window it needs.
 class TaskRule {
   final String id;
-  final String label;
+
+  /// The English name from the CSV; [label] is it in the current language.
+  final String labelEn;
+  String get label => tr(labelEn);
   final Role role;
 
   /// Null when the task needs the whole working period (site access).
@@ -199,17 +208,17 @@ class TaskRule {
 
   const TaskRule({
     required this.id,
-    required this.label,
+    required String label,
     required this.role,
     required this.window,
     required this.limits,
     this.settings = TaskSettings.none,
-  });
+  }) : labelEn = label;
 
   bool get coversWorkingPeriod => window == null;
 
   String get windowLabel =>
-      window == null ? 'whole working period' : formatDuration(window!);
+      window == null ? tr('whole working period') : formatDuration(window!);
 
   /// Forecast variables the limits read.
   Set<String> get variables => {for (final l in limits) l.sourceVariable};
@@ -224,7 +233,7 @@ class TaskRule {
   TaskRule get organiserRule => hasExtraChecks
       ? TaskRule(
           id: id,
-          label: label,
+          label: labelEn,
           role: role,
           window: window,
           limits: [for (final l in limits) if (!l.extra) l],
@@ -240,7 +249,7 @@ class TaskRule {
     final base = [for (final l in limits) if (!l.extra) l];
     return TaskRule(
       id: id,
-      label: label,
+      label: labelEn,
       role: role,
       window: window,
       settings: s,

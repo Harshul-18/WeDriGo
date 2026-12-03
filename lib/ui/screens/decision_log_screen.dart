@@ -7,6 +7,7 @@ import '../../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/basics.dart';
 import '../widgets/buttons.dart';
+import '../../l10n/tr.dart';
 
 /// The dot colour for a logged decision ("Go", "Delay" or "No-Go").
 Color _colorFor(String decision) => switch (decision) {
@@ -28,20 +29,20 @@ class DecisionLogScreen extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(AppSizes.page, 8, AppSizes.page, 24),
           children: [
-            const BackLink('Settings'),
-            const LargeTitle('Decision log'),
+            BackLink(tr('Settings')),
+            LargeTitle(tr('Decision log')),
             if (entries.isEmpty)
-              const Padding(
+              Padding(
                 padding: EdgeInsets.only(top: 16),
-                child: Text('No checks yet.', style: AppText.subhead),
+                child: Text(tr('No checks yet.'), style: AppText.subhead),
               )
             else ...[
               PillButton(
-                'Copy as CSV',
+                tr('Copy as CSV'),
                 style: PillStyle.tinted,
                 onPressed: () async {
                   await Clipboard.setData(ClipboardData(text: log.toCsv()));
-                  if (context.mounted) showToast(context, 'Copied ${entries.length} entries');
+                  if (context.mounted) showToast(context, trf('Copied {0} entries', [entries.length]));
                 },
               ),
               const SizedBox(height: 8),
@@ -51,9 +52,7 @@ class DecisionLogScreen extends StatelessWidget {
                     leading: StatusDot(_colorFor(e.decision)),
                     title: '${e.decision} · ${e.task}',
                     titleStyle: AppText.headline,
-                    detail: '${e.site}, ${formatDayTime(e.plannedStart)}\n'
-                        'Checked ${formatDayTime(e.checkedAt)}${e.fromCache ? ' · saved forecast' : ''}\n'
-                        '${e.reason}',
+                    detail: trf('{0}, {1}\nChecked {2}{3}\n{4}', [e.site, formatDayTime(e.plannedStart), formatDayTime(e.checkedAt), e.fromCache ? ' · saved forecast' : '', e.reason]),
                   ),
               ]),
             ],

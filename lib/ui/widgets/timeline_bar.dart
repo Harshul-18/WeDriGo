@@ -5,6 +5,7 @@ import '../../core/format.dart';
 import '../../core/rules.dart';
 import '../../core/weather.dart';
 import '../theme.dart';
+import '../../l10n/tr.dart';
 
 /// A bar from [from] to [to], one colour per 10-minute step: green when all
 /// limits hold, amber when a value is within 10 % of a limit (information
@@ -178,23 +179,23 @@ class _TimelineBarState extends State<TimelineBar> {
           children: [
             Text(startLabel ?? formatClock(from), style: AppText.caption),
             for (var i = 1; i < 4; i++) Text(formatClock(from.add(quarter * i)), style: AppText.caption),
-            Text('+${to.difference(from).inHours} h', style: AppText.caption),
+            Text(trf('+{0} h', [to.difference(from).inHours]), style: AppText.caption),
           ],
         ),
         const SizedBox(height: 8),
         // What the colours and the outline mean.
         Wrap(spacing: 12, runSpacing: 4, children: [
-          _key(AppColors.go, 'Limits hold'),
-          _key(AppColors.delay, 'Close to a limit'),
-          _key(AppColors.noGo, 'Limit broken'),
-          if (s != null) _key(null, 'Work slot'),
+          _key(AppColors.go, tr('Limits hold')),
+          _key(AppColors.delay, tr('Close to a limit')),
+          _key(AppColors.noGo, tr('Limit broken')),
+          if (s != null) _key(null, tr('Work slot')),
         ]),
         if (drag) ...[
           const SizedBox(height: 6),
           Text(
             widget.slotOk
-                ? 'Drag the black box to move the work slot.'
-                : 'A limit breaks at this time. Let go to snap to the nearest safe time.',
+                ? tr('Drag the black box to move the work slot.')
+                : tr('A limit breaks at this time. Let go to snap to the nearest safe time.'),
             key: const ValueKey('slot-hint'),
             style: AppText.caption.copyWith(color: widget.slotOk ? null : AppColors.text, fontWeight: widget.slotOk ? null : FontWeight.w600),
           ),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
+import '../../l10n/tr.dart';
 
 /// The chosen start: a date-only UTC day and minutes since local midnight.
 typedef StartChoice = ({DateTime day, int minutes});
@@ -79,7 +80,7 @@ class _StartPickerDialogState extends State<_StartPickerDialog> {
                 child: Row(
                   children: [
                     Expanded(
-                      child: Text('Start time (local)',
+                      child: Text(tr('Start time (local)'),
                           style: AppText.subhead.copyWith(color: scheme.onSurfaceVariant)),
                     ),
                     _NumberBox(
@@ -106,7 +107,7 @@ class _StartPickerDialogState extends State<_StartPickerDialog> {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
-                    TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
+                    TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(tr('Cancel'))),
                     TextButton(
                       onPressed: () => Navigator.of(context).pop((day: _day, minutes: _minutes)),
                       child: const Text('OK'),

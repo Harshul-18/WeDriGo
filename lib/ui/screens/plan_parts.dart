@@ -8,7 +8,6 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../ai/assistant.dart' show AiLanguage;
-import '../../ai/groq_explanation.dart' show aiConfigured;
 import '../../ai/interfaces.dart';
 import '../../core/engine.dart';
 import 'package:flutter/semantics.dart' show OrdinalSortKey;
@@ -23,6 +22,7 @@ import '../widgets/segmented_control.dart';
 import '../widgets/task_style.dart';
 import 'people_screen.dart';
 import 'plan_screen.dart' show FormRow, SiteMenu;
+import '../../l10n/tr.dart';
 
 /// The answer at the top of the technician screen. Each status has a deep
 /// tone for the header (white text, at least 6:1), a light tint for the
@@ -54,11 +54,14 @@ enum WorkStatus {
   delay('DELAY', AppColors.delayIcon, AppColors.delayFill, Icons.schedule_rounded),
   noGo('NO-GO', AppColors.noGoIcon, AppColors.noGoFill, Icons.dangerous_rounded);
 
-  final String text;
+  final String _text;
+
+  /// The status word or line in the current language.
+  String get text => tr(_text);
   final Color color;
   final Color tint;
   final IconData icon;
-  const WorkStatus(this.text, this.color, this.tint, this.icon);
+  const WorkStatus(this._text, this.color, this.tint, this.icon);
 
   /// True for the verdicts the engine gives.
   bool get isVerdict => this == go || this == caution || this == delay || this == noGo;
@@ -190,7 +193,7 @@ class PlanTopBar extends StatelessWidget {
           children: [
             // Your picture: initials on a coloured circle (no photo yet).
             Tooltip(
-              message: 'Your settings',
+              message: tr('Your settings'),
               child: InkResponse(
                 key: const ValueKey('avatar'),
                 onTap: onSettings,
@@ -222,7 +225,7 @@ class PlanTopBar extends StatelessWidget {
             const Spacer(),
             PopupMenuButton<String>(
               key: const ValueKey('more-menu'),
-              tooltip: 'More',
+              tooltip: tr('More'),
               icon: const Icon(Icons.more_vert, color: AppColors.text),
               color: AppColors.card,
               shape: RoundedRectangleBorder(
@@ -237,18 +240,18 @@ class PlanTopBar extends StatelessWidget {
               },
               // Settings is the avatar on the left; not repeated here.
               itemBuilder: (_) => [
-                const PopupMenuItem(
+                PopupMenuItem(
                   value: 'people',
-                  child: Text('People', style: AppText.body),
+                  child: Text(tr('People'), style: AppText.body),
                 ),
-                const PopupMenuItem(
+                PopupMenuItem(
                   value: 'language',
-                  child: Text('Language', style: AppText.body),
+                  child: Text(tr('Language'), style: AppText.body),
                 ),
                 if (dev)
-                  const PopupMenuItem(
+                  PopupMenuItem(
                     value: 'demo',
-                    child: Text('Demo controls', style: AppText.body),
+                    child: Text(tr('Demo controls'), style: AppText.body),
                   ),
               ],
             ),
@@ -259,8 +262,7 @@ class PlanTopBar extends StatelessWidget {
   }
 }
 
-/// The language list from the ⋮ menu. The choice applies to the "Why"
-/// text, which the AI translates; the rest of the app stays in English.
+/// The language list from the ⋮ menu: the whole app switches to it.
 Future<void> showLanguagePicker(BuildContext context) => showModalBottomSheet<void>(
       context: context,
       useRootNavigator: true,
@@ -273,9 +275,9 @@ Future<void> showLanguagePicker(BuildContext context) => showModalBottomSheet<vo
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Padding(
-                padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
-                child: Text('Language', style: AppText.title3),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Text(tr('Language'), style: AppText.title3),
               ),
               for (final l in AiLanguage.values)
                 ListTile(
@@ -283,19 +285,12 @@ Future<void> showLanguagePicker(BuildContext context) => showModalBottomSheet<vo
                   title: Text(l.label, style: AppText.body),
                   trailing: l == app.language ? const Icon(Icons.check, color: AppColors.accent) : null,
                   onTap: () {
-                    app.setLanguage(l);
+                    // Close first: the new language rebuilds every screen.
                     Navigator.of(sheetContext).pop();
+                    app.setLanguage(l);
                   },
                 ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-                child: Text(
-                  aiConfigured
-                      ? 'The AI translates the explanation. Times and Go, Delay, No-Go stay as checked.'
-                      : 'Translation needs the AI connection; until then the explanation stays in English.',
-                  style: AppText.footnote,
-                ),
-              ),
+              const SizedBox(height: 12),
             ],
           ),
         );
@@ -391,7 +386,7 @@ class StatusSheet extends StatelessWidget {
                   padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
                   child: Semantics(
                     liveRegion: true,
-                    hint: 'Tap to see what the verdicts mean',
+                    hint: tr('Tap to see what the verdicts mean'),
                     label: '${title ?? status.text}. $action',
                     child: AnimatedSwitcher(
                       duration: swapDuration,
@@ -570,32 +565,32 @@ Future<void> showVerdictHelp(BuildContext context, {bool manager = false}) =>
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('What the verdicts mean', style: AppText.title3),
+                Text(tr('What the verdicts mean'), style: AppText.title3),
                 const SizedBox(height: 16),
                 for (final (s, text) in [
                   (
                     WorkStatus.go,
                     manager
-                        ? 'Every weather limit holds for the whole task on the best day.'
-                        : 'Every weather limit holds for the whole task.',
+                        ? tr('Every weather limit holds for the whole task on the best day.')
+                        : tr('Every weather limit holds for the whole task.'),
                   ),
                   (
                     WorkStatus.caution,
                     manager
-                        ? 'Still a Go: every limit holds, but a value comes within 10 % of it. The day names which one.'
-                        : 'Every limit holds, but a value comes close to it. Watch the marked value.',
+                        ? tr('Still a Go: every limit holds, but a value comes within 10 % of it. The day names which one.')
+                        : tr('Every limit holds, but a value comes close to it. Watch the marked value.'),
                   ),
                   (
                     WorkStatus.delay,
                     manager
-                        ? 'Not from the start of working hours, but a safe window opens later that day. Its times are shown.'
-                        : 'Not at the planned time. Start at the time shown, when every limit holds.',
+                        ? tr('Not from the start of working hours, but a safe window opens later that day. Its times are shown.')
+                        : tr('Not at the planned time. Start at the time shown, when every limit holds.'),
                   ),
                   (
                     WorkStatus.noGo,
                     manager
-                        ? 'No safe window for this task on any of the $managerDays days.'
-                        : 'No safe window for this task in the next 24 hours.',
+                        ? trf('No safe window for this task on any of the {0} days.', [managerDays])
+                        : tr('No safe window for this task in the next 24 hours.'),
                   ),
                 ]) ...[
                   Row(
@@ -611,7 +606,7 @@ Future<void> showVerdictHelp(BuildContext context, {bool manager = false}) =>
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(s == WorkStatus.caution ? 'GO, close to a limit' : s.text, style: AppText.headline),
+                            Text(s == WorkStatus.caution ? tr('GO, close to a limit') : s.text, style: AppText.headline),
                             const SizedBox(height: 2),
                             Text(
                               text,
@@ -625,20 +620,19 @@ Future<void> showVerdictHelp(BuildContext context, {bool manager = false}) =>
                   const SizedBox(height: 16),
                 ],
                 if (manager)
-                  const Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     SizedBox(width: 28, child: Center(child: StatusDot(AppColors.warning, size: 12))),
                     SizedBox(width: 12),
                     Expanded(
                       child: Text(
-                        'Yellow dot: a limit breaks within 4 hours after the work. The day stays a Go, '
-                        'but the work must end on time.',
+                        tr('Yellow dot: a limit breaks within 4 hours after the work. The day stays a Go, but the work must end on time.'),
                         style: AppText.subhead,
                       ),
                     ),
                   ]),
                 const SizedBox(height: 8),
-                const Text(
-                  'WeDriGo recommends. A person makes the final call.',
+                Text(
+                  tr('WeDriGo recommends. A person makes the final call.'),
                   style: AppText.footnote,
                 ),
               ],
@@ -682,13 +676,13 @@ String? sourceNote(ForecastSnapshot? s) {
   // Synthetic data is labelled in the site name ("FAKE test site (synthetic
   // data)"); a second line was removed on request.
   if (s.synthetic) return null;
-  if (s.bundled) return 'Bundled demo forecast, not live.';
-  if (s.fromCache) return 'Offline copy from ${formatDayTime(s.fetchedAt)}.';
+  if (s.bundled) return tr('Bundled demo forecast, not live.');
+  if (s.fromCache) return trf('Offline copy from {0}.', [formatDayTime(s.fetchedAt)]);
   return null;
 }
 
 /// "3 h", or "All day" for a task that needs the whole working period.
-String windowText(TaskRule t) => t.window == null ? 'All day' : formatDuration(t.window!);
+String windowText(TaskRule t) => t.window == null ? tr('All day') : formatDuration(t.window!);
 
 /// Runs the Plan check again whenever the form or role changes, keeps the
 /// last answer on screen for fast checks, and ignores answers from older
@@ -829,7 +823,7 @@ class PlanPage extends StatelessWidget {
                       SegmentedControl<PlanInputMode>(
                         key: const ValueKey('input-mode'),
                         values: PlanInputMode.values,
-                        label: (m) => m.label,
+                        label: (m) => tr(m.label),
                         selected: app.inputMode,
                         onChanged: app.setInputMode,
                       ),
@@ -840,7 +834,7 @@ class PlanPage extends StatelessWidget {
                             padding: EdgeInsets.fromLTRB(16, 12, 16, 8),
                             child: TaskDropdown(),
                           ),
-                          FormRow('Site', trailing: SiteMenu(siteId: app.form.siteId, onChanged: app.changeSite)),
+                          FormRow(tr('Site'), trailing: SiteMenu(siteId: app.form.siteId, onChanged: app.changeSite)),
                           whenRow,
                         ]),
                         ...below,
@@ -878,8 +872,8 @@ class TaskDropdown extends StatelessWidget {
     return DropdownMenu<String>(
       key: const ValueKey('task-dropdown'),
       initialSelection: app.planTask?.id,
-      hintText: 'Select a task',
-      label: const Text('Task'),
+      hintText: tr('Select a task'),
+      label: Text(tr('Task')),
       expandedInsets: EdgeInsets.zero,
       textStyle: AppText.body,
       dropdownMenuEntries: [
@@ -968,7 +962,7 @@ class _DescribeViewState extends State<DescribeView> {
     if (!mounted) return;
     final site = app.availableSites.first.label.split(' (').first;
     final task = app.planTasks.first.label.toLowerCase();
-    _text.text = app.role == Role.manager ? '$task at $site from tomorrow' : '$task at $site tomorrow at 8';
+    _text.text = app.role == Role.manager ? trf('{0} at {1} from tomorrow', [task, site]) : trf('{0} at {1} tomorrow at 8', [task, site]);
     setState(() => _listening = false);
   }
 
@@ -997,7 +991,7 @@ class _DescribeViewState extends State<DescribeView> {
               style: AppText.title3,
               decoration: InputDecoration(
                 border: InputBorder.none,
-                hintText: manager ? 'Crane lift at Suderdeich from Monday' : 'Blade repair tomorrow at 8',
+                hintText: manager ? tr('Crane lift at Suderdeich from Monday') : tr('Blade repair tomorrow at 8'),
                 hintStyle: AppText.title3.copyWith(color: AppColors.secondary),
               ),
             ),
@@ -1007,7 +1001,7 @@ class _DescribeViewState extends State<DescribeView> {
         Center(
           child: Semantics(
             button: true,
-            label: 'Speak',
+            label: tr('Speak'),
             child: InkResponse(
               key: const ValueKey('mic-button'),
               onTap: _listening ? null : () => _listen(app),
@@ -1031,14 +1025,14 @@ class _DescribeViewState extends State<DescribeView> {
         ),
         if (_listening) ...[
           const SizedBox(height: 8),
-          const Text('Listening…', textAlign: TextAlign.center, style: AppText.footnote),
+          Text(tr('Listening…'), textAlign: TextAlign.center, style: AppText.footnote),
         ],
-        const SectionHeader('We understood'),
+        SectionHeader(tr('We understood')),
         InsetCard(children: [
-          ListRow(title: 'Task', value: taskId == null ? '–' : app.rules.tasks[taskId]!.label),
-          ListRow(title: 'Site', value: app.siteById(g.siteId ?? f.siteId).label.split(' (').first),
+          ListRow(title: tr('Task'), value: taskId == null ? '–' : app.rules.tasks[taskId]!.label),
+          ListRow(title: tr('Site'), value: app.siteById(g.siteId ?? f.siteId).label.split(' (').first),
           ListRow(
-            title: manager ? 'From' : 'Start',
+            title: manager ? tr('From') : tr('Start'),
             value: manager
                 ? formatRelativeDay(day, app.clock.today)
                 : '${formatRelativeDay(day, app.clock.today)}, ${formatMinutes(minutes)}',
@@ -1060,7 +1054,7 @@ class _DescribeViewState extends State<DescribeView> {
                   app.setInputMode(PlanInputMode.select);
                 }
               : null,
-          child: const Text('Use these details'),
+          child: Text(tr('Use these details')),
         ),
       ],
     );

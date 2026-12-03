@@ -10,6 +10,7 @@ import 'engine.dart';
 import 'format.dart';
 import 'rules.dart';
 import 'weather.dart' show WeatherRow;
+import '../l10n/tr.dart';
 
 enum ReasonKind {
   /// All limits hold.
@@ -46,10 +47,10 @@ class ReasonRow {
 /// "below 12 m/s" or "above −5 °C".
 String plainLimit(LimitRule r) {
   final word = switch (r.op) {
-    Comparison.lt => 'below',
-    Comparison.le => 'at most',
-    Comparison.gt => 'above',
-    Comparison.ge => 'at least',
+    Comparison.lt => tr('below'),
+    Comparison.le => tr('at most'),
+    Comparison.gt => tr('above'),
+    Comparison.ge => tr('at least'),
   };
   return '$word ${formatNumber(r.threshold)}${r.unitSuffix}';
 }
@@ -65,26 +66,25 @@ String actionLine(Assessment a) {
   switch (a.decision) {
     case Decision.go:
       final slot = a.workSlot!;
-      return 'Work ${formatClock(slot.start)}–${_clockOn(slot.end, slot.start)}';
+      return trf('Work {0}–{1}', [formatClock(slot.start), _clockOn(slot.end, slot.start)]);
     case Decision.delay:
       final slot = a.workSlot!;
-      return 'Start at ${_clockOn(slot.start, a.plannedStart)} instead '
-          '(until ${_clockOn(slot.end, slot.start)})';
+      return trf('Start at {0} instead (until {1})', [_clockOn(slot.start, a.plannedStart), _clockOn(slot.end, slot.start)]);
     case Decision.noGo:
       // The technician check covers 24 h from the planned start; say so
       // briefly so the line fits under the verdict.
       final span = a.periodEnd.difference(a.plannedStart);
       return span == const Duration(hours: 24)
-          ? 'No safe $need window in the next 24\u00A0h'
-          : 'No safe $need window before ${formatDayTime(a.periodEnd)}';
+          ? trf('No safe {0} window in the next 24\u00A0h', [need])
+          : trf('No safe {0} window before {1}', [need, formatDayTime(a.periodEnd)]);
   }
 }
 
 /// Title of the reason section for this decision.
 String reasonTitle(Assessment a) => switch (a.decision) {
-  Decision.go => a.caution ? 'What to watch' : 'Why you can work',
-  Decision.delay => 'Why not at ${formatClock(a.plannedStart)}',
-  Decision.noGo => 'Why it is not possible',
+  Decision.go => a.caution ? tr('What to watch') : tr('Why you can work'),
+  Decision.delay => trf('Why not at {0}', [formatClock(a.plannedStart)]),
+  Decision.noGo => tr('Why it is not possible'),
 };
 
 ReasonRow _breachRow(LimitBreach b, DateTime at, DateTime ref) {
@@ -93,12 +93,12 @@ ReasonRow _breachRow(LimitBreach b, DateTime at, DateTime ref) {
       ? null
       : '${formatNumber(value)}${b.rule.unitSuffix}';
   final title = shown == null
-      ? '${b.rule.label}: no forecast value'
+      ? trf('{0}: no forecast value', [b.rule.label])
       : '${b.rule.label} $shown';
   return ReasonRow(
     ReasonKind.hazard,
     title,
-    'Limit ${plainLimit(b.rule)} · at ${_clockOn(at, ref)}',
+    trf('Limit {0} · at {1}', [plainLimit(b.rule), _clockOn(at, ref)]),
     shown,
   );
 }
@@ -107,8 +107,8 @@ ReasonRow _watchRow(LimitMargin m) {
   final shown = '${formatNumber(m.worstValue)}${m.rule.unitSuffix}';
   return ReasonRow(
     ReasonKind.watch,
-    '${m.rule.label} up to $shown',
-    'Close to the limit (${plainLimit(m.rule)}) at ${formatClock(m.worstTime)}',
+    trf('{0} up to {1}', [m.rule.label, shown]),
+    trf('Close to the limit ({0}) at {1}', [plainLimit(m.rule), formatClock(m.worstTime)]),
     shown,
   );
 }
@@ -137,7 +137,7 @@ List<ReasonRow> reasonRows(Assessment a) {
       rows.add(
         ReasonRow(
           ReasonKind.ok,
-          'All ${a.task.limits.length} weather limits hold',
+          trf('All {0} weather limits hold', [a.task.limits.length]),
           '${formatClock(slot.start)}–${_clockOn(slot.end, slot.start)}',
         ),
       );
@@ -150,10 +150,10 @@ List<ReasonRow> reasonRows(Assessment a) {
         rows.add(
           ReasonRow(
             ReasonKind.info,
-            'Weather turns at ${formatClock(turn.time)}',
+            trf('Weather turns at {0}', [formatClock(turn.time)]),
             b.value == null
-                ? '${b.rule.label}: no forecast value'
-                : '${b.rule.label} ${formatNumber(b.value!)}${b.rule.unitSuffix}, limit ${plainLimit(b.rule)}',
+                ? trf('{0}: no forecast value', [b.rule.label])
+                : trf('{0} {1}{2}, limit {3}', [b.rule.label, formatNumber(b.value!), b.rule.unitSuffix, plainLimit(b.rule)]),
           ),
         );
       }
@@ -164,8 +164,8 @@ List<ReasonRow> reasonRows(Assessment a) {
         rows.add(
           ReasonRow(
             ReasonKind.info,
-            'The $need slot from ${formatClock(a.plannedStart)} does not fit',
-            'It runs past the checked period',
+            trf('The {0} slot from {1} does not fit', [need, formatClock(a.plannedStart)]),
+            tr('It runs past the checked period'),
           ),
         );
       } else {
@@ -179,7 +179,7 @@ List<ReasonRow> reasonRows(Assessment a) {
       rows.add(
         ReasonRow(
           ReasonKind.window,
-          'Next safe window',
+          tr('Next safe window'),
           '${_clockOn(slot.start, a.plannedStart)}–${_clockOn(slot.end, slot.start)}',
         ),
       );
@@ -189,10 +189,10 @@ List<ReasonRow> reasonRows(Assessment a) {
       rows.add(
         ReasonRow(
           ReasonKind.info,
-          'No safe $need window',
+          trf('No safe {0} window', [need]),
           longest == Duration.zero
-              ? 'Not one safe 10-minute step until ${formatDayTime(a.periodEnd)}'
-              : 'Longest safe stretch: ${formatDuration(longest)}',
+              ? trf('Not one safe 10-minute step until {0}', [formatDayTime(a.periodEnd)])
+              : trf('Longest safe stretch: {0}', [formatDuration(longest)]),
         ),
       );
       for (final e in a.breachTime.take(3)) {
@@ -204,9 +204,9 @@ List<ReasonRow> reasonRows(Assessment a) {
           ReasonRow(
             ReasonKind.hazard,
             shown == null
-                ? '${e.key.label}: no forecast value'
-                : '${e.key.label} up to $shown',
-            'Limit ${plainLimit(e.key)} · broken for ${formatDuration(e.value)}',
+                ? trf('{0}: no forecast value', [e.key.label])
+                : trf('{0} up to {1}', [e.key.label, shown]),
+            trf('Limit {0} · broken for {1}', [plainLimit(e.key), formatDuration(e.value)]),
             shown,
           ),
         );
@@ -245,7 +245,7 @@ class LimitSummary {
   bool get tight => !breaks && rule.margin(worst!) < rule.tightBand;
 
   /// "too high" or "too low".
-  String get breakWord => rule.isUpperLimit ? 'too high' : 'too low';
+  String get breakWord => rule.isUpperLimit ? tr('too high') : tr('too low');
 }
 
 /// Every limit of [a]'s task over its checked period ([Assessment.plannedStart]

@@ -8,6 +8,7 @@ import '../../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/basics.dart';
 import '../widgets/buttons.dart';
+import '../../l10n/tr.dart';
 
 /// First launch, and "Restart setup" in Settings.
 ///
@@ -96,30 +97,30 @@ class _SetupScreenState extends State<SetupScreen> {
       );
 
   List<Widget> _stepOne() => [
-        const LargeTitle('Welcome to WeDriGo', subtitle: 'Tell us who you are. Test values are filled in.'),
-        const SectionHeader('You'),
+        LargeTitle(tr('Welcome to WeDriGo'), subtitle: tr('Tell us who you are. Test values are filled in.')),
+        SectionHeader(tr('You')),
         InsetCard(children: [
-          _field('Name', _name, 'Your name'),
-          _field('Phone', _phone, '+49 151 …', keyboard: TextInputType.phone),
+          _field(tr('Name'), _name, tr('Your name')),
+          _field(tr('Phone'), _phone, '+49 151 …', keyboard: TextInputType.phone),
         ]),
-        const SectionHeader('I am a…'),
+        SectionHeader(tr('I am a…')),
         InsetCard(children: [
           for (final r in Role.values)
             ListRow(
               title: r.label,
               detail: r == Role.technician
-                  ? 'I work on the turbines and check if a task is safe.'
-                  : 'I plan the week and assign jobs to technicians.',
+                  ? tr('I work on the turbines and check if a task is safe.')
+                  : tr('I plan the week and assign jobs to technicians.'),
               checked: _role == r,
               onTap: () => setState(() => _role = r),
             ),
         ]),
         const SizedBox(height: 24),
-        PillButton('Continue', onPressed: _stepOneDone ? () => setState(() => _step = 1) : null),
+        PillButton(tr('Continue'), onPressed: _stepOneDone ? () => setState(() => _step = 1) : null),
       ];
 
   List<Widget> _technicianStep() => [
-        const LargeTitle('Your site manager', subtitle: 'They get your alerts and assign your jobs.'),
+        LargeTitle(tr('Your site manager'), subtitle: tr('They get your alerts and assign your jobs.')),
         const SizedBox(height: 8),
         InsetCard(children: [
           for (final m in demoManagers)
@@ -130,11 +131,11 @@ class _SetupScreenState extends State<SetupScreen> {
               onTap: () => setState(() => _manager = m),
             ),
         ]),
-        const SectionFooter('Demo people built into the app. There is no user database yet.'),
+        SectionFooter(tr('Demo people built into the app. There is no user database yet.')),
       ];
 
   List<Widget> _managerStep() => [
-        const LargeTitle('Your site', subtitle: 'The site you plan for. You can change it on the Plan tab.'),
+        LargeTitle(tr('Your site'), subtitle: tr('The site you plan for. You can change it on the Plan tab.')),
         const SizedBox(height: 8),
         InsetCard(children: [
           for (final s in context.read<AppState>().rules.sites.values)
@@ -164,11 +165,11 @@ class _SetupScreenState extends State<SetupScreen> {
               else ...[
                 Align(
                   alignment: Alignment.centerLeft,
-                  child: TextLink('‹ Back', onTap: () => setState(() => _step = 0), style: AppText.body),
+                  child: TextLink(tr('‹ Back'), onTap: () => setState(() => _step = 0), style: AppText.body),
                 ),
                 if (_role == Role.manager) ..._managerStep() else ..._technicianStep(),
                 const SizedBox(height: 24),
-                PillButton('Start', onPressed: _stepTwoDone ? _finish : null),
+                PillButton(tr('Start'), onPressed: _stepTwoDone ? _finish : null),
               ],
             ],
           ),

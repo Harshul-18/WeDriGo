@@ -18,6 +18,7 @@ import '../core/weather.dart';
 import 'demo_clock.dart';
 import 'people.dart';
 import 'repositories.dart';
+import '../l10n/tr.dart';
 
 /// Price of one SMS segment to Germany (Twilio list price), for the counter.
 const double smsPriceUsd = 0.094;
@@ -62,7 +63,9 @@ class CheckIn {
   final String siteId;
   final String siteLabel;
   final String taskId;
-  final String taskLabel;
+  /// Saved in English; [taskLabel] is it in the current language.
+  final String taskLabelEn;
+  String get taskLabel => tr(taskLabelEn);
   final DateTime workStart;
   final DateTime workEnd;
   final Duration descent;
@@ -106,7 +109,7 @@ class CheckIn {
     required this.siteId,
     required this.siteLabel,
     required this.taskId,
-    required this.taskLabel,
+    required String taskLabel,
     required this.workStart,
     required this.workEnd,
     required this.descent,
@@ -130,7 +133,7 @@ class CheckIn {
     this.smsSentAt,
     this.smsText,
     this.smsRepliedAt,
-  });
+  }) : taskLabelEn = taskLabel;
 
   bool get active => checkedOutAt == null;
 
@@ -156,7 +159,7 @@ class CheckIn {
       'siteId': siteId,
       'siteLabel': siteLabel,
       'taskId': taskId,
-      'taskLabel': taskLabel,
+      'taskLabel': taskLabelEn,
       'workStart': t(workStart),
       'workEnd': t(workEnd),
       'descentMin': descent.inMinutes,
@@ -277,8 +280,7 @@ List<WeatherRow> addSyntheticStorm(List<WeatherRow> rows, DateTime from) {
 /// Be down by 09:50. Reply OK." Fits one SMS.
 String updateSmsText(CheckIn c, StepCheck breach) {
   final hazard = breach.breaches.first.rule.label;
-  final text = '$hazard from ${formatClock(breach.time)} at ${c.siteLabel}. '
-      'Start climbing down now. Be down by ${formatClock(c.mustBeDownBy)}. Reply OK.';
+  final text = trf('{0} from {1} at {2}. Start climbing down now. Be down by {3}. Reply OK.', [hazard, formatClock(breach.time), c.siteLabel, formatClock(c.mustBeDownBy)]);
   return text.length <= 160 ? text : '${text.substring(0, 157)}...';
 }
 
@@ -286,7 +288,7 @@ String updateSmsText(CheckIn c, StepCheck breach) {
 String updatePushText(StepCheck breach) {
   final b = breach.breaches.first;
   final value = b.value == null ? '' : ' ${formatNumber(b.value!)}${b.rule.unitSuffix}';
-  return 'New forecast: ${b.rule.label.toLowerCase()}$value from ${formatClock(breach.time)}.';
+  return trf('New forecast: {0}{1} from {2}.', [b.rule.label.toLowerCase(), value, formatClock(breach.time)]);
 }
 
 /// The control room, with check-ins and alerts. One instance for the app.
@@ -362,7 +364,7 @@ class ControlRoom extends ChangeNotifier {
   /// A simulated SMS from the technician's phone, e.g. to their site
   /// manager. Logged with its cost like the app's own SMS alerts.
   Future<void> sendSms(String to, String text) async {
-    _log(AlertChannel.sms, 'To $to: $text', cost: smsPriceUsd);
+    _log(AlertChannel.sms, trf('To {0}: {1}', [to, text]), cost: smsPriceUsd);
     notifyListeners();
     await _save();
   }
@@ -381,7 +383,7 @@ class ControlRoom extends ChangeNotifier {
     String? assignedJobId,
   }) async {
     final slot = a.workSlot;
-    if (slot == null) throw StateError('A No-Go has no work slot to start.');
+    if (slot == null) throw StateError(tr('A No-Go has no work slot to start.'));
     if (now.isBefore(slot.start)) clock.jumpTo(slot.start);
     final c = CheckIn(
       id: 'c${_nextId++}',
@@ -389,7 +391,7 @@ class ControlRoom extends ChangeNotifier {
       siteId: a.site.id,
       siteLabel: a.site.label,
       taskId: a.task.id,
-      taskLabel: a.task.label,
+      taskLabel: a.task.labelEn,
       workStart: slot.start,
       workEnd: slot.end,
       descent: descent,
@@ -406,8 +408,8 @@ class ControlRoom extends ChangeNotifier {
     _log(
       AlertChannel.checkIn,
       _phoneOnline
-          ? '$technician started ${c.taskLabel} at ${c.siteLabel}, down by ${formatClock(c.mustBeDownBy)}.'
-          : '$technician started ${c.taskLabel}; the check-in waits for a connection.',
+          ? trf('{0} started {1} at {2}, down by {3}.', [technician, c.taskLabel, c.siteLabel, formatClock(c.mustBeDownBy)])
+          : trf('{0} started {1}; the check-in waits for a connection.', [technician, c.taskLabel]),
       c: c,
     );
     tick();
@@ -418,7 +420,7 @@ class ControlRoom extends ChangeNotifier {
   Future<CheckIn> checkOut(String id) async {
     final c = byId(id)!;
     c.checkedOutAt = now;
-    _log(AlertChannel.checkIn, '${c.technician} is down safely and checked out of ${c.taskLabel}.', c: c);
+    _log(AlertChannel.checkIn, trf('{0} is down safely and checked out of {1}.', [c.technician, c.taskLabel]), c: c);
     await _save();
     return c;
   }
@@ -430,7 +432,7 @@ class ControlRoom extends ChangeNotifier {
     c.alertConfirmedAt = now;
     _log(
       AlertChannel.reply,
-      '${c.technician} confirmed: climbing down. Supervisor informed (simulated).',
+      trf('{0} confirmed: climbing down. Supervisor informed (simulated).', [c.technician]),
       c: c,
     );
     await _save();
@@ -441,7 +443,7 @@ class ControlRoom extends ChangeNotifier {
     final c = byId(id)!;
     c.smsRepliedAt = now;
     c.lastSyncAt = now;
-    _log(AlertChannel.reply, '${c.technician} replied OK by SMS.', c: c);
+    _log(AlertChannel.reply, trf('{0} replied OK by SMS.', [c.technician]), c: c);
     await confirmAlert(id);
     await _save();
   }
@@ -456,7 +458,7 @@ class ControlRoom extends ChangeNotifier {
         c.offlineSince = null;
         c.backOnlineAt = now;
         c.forecastCheckedAt = now;
-        _log(AlertChannel.checkIn, '${c.technician} is back online.', c: c);
+        _log(AlertChannel.checkIn, trf('{0} is back online.', [c.technician]), c: c);
       } else {
         c.offlineSince = now;
         c.backOnlineAt = null;
@@ -491,7 +493,7 @@ class ControlRoom extends ChangeNotifier {
     c.smsSentAt = now;
     c.smsText = text;
     c.smsRepliedAt = null;
-    _log(AlertChannel.sms, 'To ${c.technician}: $text', c: c, cost: smsPriceUsd);
+    _log(AlertChannel.sms, trf('To {0}: {1}', [c.technician, text]), c: c, cost: smsPriceUsd);
     _phoneLearns(c, text);
   }
 
@@ -510,7 +512,7 @@ class ControlRoom extends ChangeNotifier {
       if (pending != null) {
         if (_phoneOnline) {
           c.pendingUpdate = null;
-          _log(AlertChannel.push, 'Delivered on reconnect: $pending', c: c);
+          _log(AlertChannel.push, trf('Delivered on reconnect: {0}', [pending]), c: c);
           _phoneLearns(c, pending);
           changed = true;
         } else if (_mustTextNow(c)) {
@@ -522,8 +524,8 @@ class ControlRoom extends ChangeNotifier {
       // The climb-down alarm is set on the phone, so it rings without signal.
       if (!c.alarmRung && !now.isBefore(c.climbDownAt)) {
         c.alarmRung = true;
-        _startAlert(c, 'Climb-down alarm. Be down by ${formatClock(c.phoneDownBy)}.');
-        _log(AlertChannel.local, '${c.technician}: climb-down alarm rang on the phone.', c: c);
+        _startAlert(c, trf('Climb-down alarm. Be down by {0}.', [formatClock(c.phoneDownBy)]));
+        _log(AlertChannel.local, trf('{0}: climb-down alarm rang on the phone.', [c.technician]), c: c);
         changed = true;
       }
 
@@ -532,8 +534,7 @@ class ControlRoom extends ChangeNotifier {
         c.escalated = true;
         _log(
           AlertChannel.escalation,
-          'No confirmation from ${c.technician} in ${replyTimeout.inMinutes} min. '
-          'Supervisor: call them on the site radio.',
+          trf('No confirmation from {0} in {1} min. Supervisor: call them on the site radio.', [c.technician, replyTimeout.inMinutes]),
           c: c,
         );
         changed = true;
@@ -543,8 +544,7 @@ class ControlRoom extends ChangeNotifier {
         c.overdueAlerted = true;
         _log(
           AlertChannel.overdue,
-          '${c.technician} has not checked out ${overdueGrace.inMinutes} min after '
-          '"be down by" ${formatClock(c.mustBeDownBy)}. Supervisor alerted.',
+          trf('{0} has not checked out {1} min after "be down by" {2}. Supervisor alerted.', [c.technician, overdueGrace.inMinutes, formatClock(c.mustBeDownBy)]),
           c: c,
         );
         changed = true;
@@ -573,7 +573,7 @@ class ControlRoom extends ChangeNotifier {
       c.mustBeDownBy = breach.time;
       if (_phoneOnline) {
         final text = updatePushText(breach);
-        _log(AlertChannel.push, 'To ${c.technician}: $text', c: c);
+        _log(AlertChannel.push, trf('To {0}: {1}', [c.technician, text]), c: c);
         _phoneLearns(c, text);
       } else {
         final text = updateSmsText(c, breach);
@@ -583,8 +583,7 @@ class ControlRoom extends ChangeNotifier {
           c.pendingUpdate = text;
           _log(
             AlertChannel.push,
-            'Queued for ${c.technician}: no data since ${formatClock(c.lastSyncAt)}. '
-            'Goes by SMS at ${formatClock(c.lastSyncAt.add(syncTimeout))} at the latest.',
+            trf('Queued for {0}: no data since {1}. Goes by SMS at {2} at the latest.', [c.technician, formatClock(c.lastSyncAt), formatClock(c.lastSyncAt.add(syncTimeout))]),
             c: c,
           );
         }
@@ -592,7 +591,7 @@ class ControlRoom extends ChangeNotifier {
     }
     _log(
       AlertChannel.forecast,
-      'Forecast run $_forecastRun (simulated): ${checked.length} active task(s) re-checked, $worse affected.',
+      trf('Forecast run {0} (simulated): {1} active task(s) re-checked, {2} affected.', [_forecastRun, checked.length, worse]),
     );
     tick();
     await _save();
