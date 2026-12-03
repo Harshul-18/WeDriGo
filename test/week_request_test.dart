@@ -15,19 +15,28 @@ import 'package:wedrigo/state/app_state.dart';
 import 'package:wedrigo/ui/screens/root_screen.dart';
 
 void main() {
-  testWidgets('No-Go: no yellow warning; ask the manager, who sends a job', (tester) async {
-    SharedPreferences.setMockInitialValues({'profile': jsonEncode(Profile.demo.toJson())});
+  testWidgets('No-Go: no yellow warning; ask the manager, who sends a job', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      'profile': jsonEncode(Profile.demo.toJson()),
+    });
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     rootBundle.clear();
     await tester.pumpWidget(const WeDriGoApp());
     for (var i = 0; i < 50 && find.byType(RootScreen).evaluate().isEmpty; i++) {
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
       await tester.pump();
     }
     await tester.pumpAndSettle();
-    final app = Provider.of<AppState>(tester.element(find.byType(RootScreen)), listen: false);
+    final app = Provider.of<AppState>(
+      tester.element(find.byType(RootScreen)),
+      listen: false,
+    );
     final me = app.profile!.name;
 
     // Fri 6 Feb 2026 on the fake test site is a storm all day: No-Go, and
@@ -41,8 +50,14 @@ void main() {
     expect(check.warning, isNull);
 
     // The technician asks once; asking again does not send a second request.
-    expect(await tester.runAsync(() => app.askManagerToCheckWeek(check.assessment)), isTrue);
-    expect(await tester.runAsync(() => app.askManagerToCheckWeek(check.assessment)), isFalse);
+    expect(
+      await tester.runAsync(() => app.askManagerToCheckWeek(check.assessment)),
+      isTrue,
+    );
+    expect(
+      await tester.runAsync(() => app.askManagerToCheckWeek(check.assessment)),
+      isFalse,
+    );
     expect(app.openWeekRequests, hasLength(1));
 
     // The manager view has its own profile (the technician's site manager)
@@ -63,7 +78,8 @@ void main() {
     // Assigning a safe day to the technician answers the request.
     final week = (await tester.runAsync(() => app.findBestDays()))!;
     final best = week.bestDay!;
-    await tester.runAsync(() => app.assign(best.assessment!, me));
+    final buddy = app.assignablePeople.firstWhere((person) => person != me);
+    await tester.runAsync(() => app.assignTeam(best.assessment!, [me, buddy]));
     await tester.pumpAndSettle();
     expect(app.openWeekRequests, isEmpty);
     expect(find.text('$me asks you to check the week'), findsNothing);

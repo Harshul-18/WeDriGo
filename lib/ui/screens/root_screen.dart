@@ -49,12 +49,16 @@ class HomeTabs extends StatefulWidget {
 
 class _HomeTabsState extends State<HomeTabs> {
   int _index = 0;
-  final _navigators = [GlobalKey<NavigatorState>(), GlobalKey<NavigatorState>(), GlobalKey<NavigatorState>()];
+  final _navigators = [
+    GlobalKey<NavigatorState>(),
+    GlobalKey<NavigatorState>(),
+    GlobalKey<NavigatorState>(),
+  ];
 
   Widget _tab(int i, Widget screen) => Navigator(
-        key: _navigators[i],
-        onGenerateRoute: (_) => MaterialPageRoute(builder: (_) => screen),
-      );
+    key: _navigators[i],
+    onGenerateRoute: (_) => MaterialPageRoute(builder: (_) => screen),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -68,8 +72,9 @@ class _HomeTabsState extends State<HomeTabs> {
           children: [
             // The same top bar (you, the app name, the ⋮ menu) on every tab.
             PlanTopBar(
-              onSettings: () => Navigator.of(context, rootNavigator: true)
-                  .push(MaterialPageRoute<void>(builder: (_) => const SettingsScreen())),
+              onSettings: () => Navigator.of(context, rootNavigator: true).push(
+                MaterialPageRoute<void>(builder: (_) => const SettingsScreen()),
+              ),
               onLongPress: () => showDemoPanel(context),
             ),
             Expanded(
@@ -82,7 +87,12 @@ class _HomeTabsState extends State<HomeTabs> {
                   children: [
                     _tab(0, const PlanScreen()),
                     if (manager) _tab(1, const ScheduleScreen()),
-                    _tab(manager ? 2 : 1, manager ? const TechniciansScreen() : const MyJobsScreen()),
+                    _tab(
+                      manager ? 2 : 1,
+                      manager
+                          ? const TechniciansScreen()
+                          : const MyJobsScreen(),
+                    ),
                   ],
                 ),
               ),
@@ -92,7 +102,8 @@ class _HomeTabsState extends State<HomeTabs> {
         bottomNavigationBar: AppTabBar(
           index: _index,
           onTap: (i) {
-            if (i == _index) _navigators[i].currentState?.popUntil((r) => r.isFirst);
+            if (i == _index)
+              _navigators[i].currentState?.popUntil((r) => r.isFirst);
             setState(() => _index = i);
           },
           items: [
@@ -103,10 +114,25 @@ class _HomeTabsState extends State<HomeTabs> {
               // Requests from technicians wait on the manager's Plan tab.
               badge: manager ? app.myWeekRequests.length : 0,
             ),
-            if (manager) const TabItem(Icons.view_week_outlined, Icons.view_week, 'Schedule'),
+            if (manager)
+              const TabItem(
+                Icons.view_week_outlined,
+                Icons.view_week,
+                'Schedule',
+              ),
             manager
-                ? TabItem(Icons.groups_outlined, Icons.groups, 'Technicians', badge: app.room.needAttention.length)
-                : TabItem(Icons.work_outline, Icons.work, 'My jobs', badge: app.newJobCount),
+                ? TabItem(
+                    Icons.groups_outlined,
+                    Icons.groups,
+                    'Technicians',
+                    badge: app.room.needAttention.length,
+                  )
+                : TabItem(
+                    Icons.work_outline,
+                    Icons.work,
+                    'My jobs',
+                    badge: app.newJobCount,
+                  ),
           ],
         ),
       ),
@@ -123,7 +149,9 @@ class DeveloperFrame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final show = context.select<AppState, bool>((a) => a.developerMode && a.profile != null);
+    final show = context.select<AppState, bool>(
+      (a) => a.developerMode && a.profile != null,
+    );
     if (!show) return child;
     return Material(
       color: AppColors.background,
@@ -132,7 +160,11 @@ class DeveloperFrame extends StatelessWidget {
           const DeveloperRoleBar(),
           Expanded(
             // The bar already keeps clear of the status bar.
-            child: MediaQuery.removePadding(context: context, removeTop: true, child: child),
+            child: MediaQuery.removePadding(
+              context: context,
+              removeTop: true,
+              child: child,
+            ),
           ),
         ],
       ),
@@ -153,7 +185,12 @@ class DeveloperRoleBar extends StatelessWidget {
       child: SafeArea(
         bottom: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(AppSizes.page, 6, AppSizes.page, 6),
+          padding: const EdgeInsets.fromLTRB(
+            AppSizes.page,
+            6,
+            AppSizes.page,
+            6,
+          ),
           child: Row(
             children: [
               const Text('Dev', style: AppText.footnote),
@@ -162,11 +199,14 @@ class DeveloperRoleBar extends StatelessWidget {
                 child: SegmentedControl<Role>(
                   key: const ValueKey('developer-role-bar'),
                   values: const [Role.manager, Role.technician],
-                  label: (r) => r == Role.manager ? 'Site manager' : 'Technician',
+                  label: (r) =>
+                      r == Role.manager ? 'Site manager' : 'Technician',
                   selected: app.role,
                   onChanged: (r) async {
                     if (r == app.role) return;
-                    appNavigatorKey.currentState?.popUntil((route) => route.isFirst);
+                    appNavigatorKey.currentState?.popUntil(
+                      (route) => route.isFirst,
+                    );
                     await app.setRole(r);
                   },
                 ),

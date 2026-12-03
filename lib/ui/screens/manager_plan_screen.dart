@@ -27,7 +27,8 @@ class ManagerPlanScreen extends StatefulWidget {
   State<ManagerPlanScreen> createState() => _ManagerPlanScreenState();
 }
 
-class _ManagerPlanScreenState extends State<ManagerPlanScreen> with AutoCheck<ManagerPlanScreen, WeekResult> {
+class _ManagerPlanScreenState extends State<ManagerPlanScreen>
+    with AutoCheck<ManagerPlanScreen, WeekResult> {
   @override
   Future<WeekResult> runCheck(AppState app) => app.findBestDays();
 
@@ -36,7 +37,8 @@ class _ManagerPlanScreenState extends State<ManagerPlanScreen> with AutoCheck<Ma
   String formLabel(AppState app) {
     final first = app.form.day;
     final last = first.add(const Duration(days: managerDays - 1));
-    final days = '${formatWeekdayShort(first)} ${first.day} – ${formatDate(last)}';
+    final days =
+        '${formatWeekdayShort(first)} ${first.day} – ${formatDate(last)}';
     final task = app.planTask;
     return task == null ? days : '${task.label} · $days';
   }
@@ -63,9 +65,15 @@ class _ManagerPlanScreenState extends State<ManagerPlanScreen> with AutoCheck<Ma
 
   void _openDay(DayResult d) {
     final week = result!;
-    Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => ResultScreen(result: CheckResult(d.assessment!, week.snapshot), forManager: true, turn: d.turn),
-    ));
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ResultScreen(
+          result: CheckResult(d.assessment!, week.snapshot),
+          forManager: true,
+          turn: d.turn,
+        ),
+      ),
+    );
   }
 
   @override
@@ -75,16 +83,42 @@ class _ManagerPlanScreenState extends State<ManagerPlanScreen> with AutoCheck<Ma
     final status = _status(app);
     final week = status.isVerdict ? result : null;
     final best = week?.bestDay;
-    final bestJobs = best == null ? const <AssignedJob>[] : app.jobsFor(week!.site.id, week.task.id, best.day);
+    final bestJobs = best == null
+        ? const <AssignedJob>[]
+        : app.jobsFor(week!.site.id, week.task.id, best.day);
     final bestSlot = best?.assessment?.workSlot;
+    final jobsNeedingPartners = app.jobsNeedingSecondTechnician
+        .where((job) => job.siteId == app.form.siteId)
+        .toList();
 
     return PlanPage(
       above: [
+        for (final job in jobsNeedingPartners) ...[
+          _ManagerNoticeCard(
+            key: ValueKey('second-technician-request-${job.teamKey}'),
+            title: '${job.assignee} needs a second technician',
+            detail:
+                '${job.taskLabel} at ${job.siteLabel} · ${formatDate(job.start)}. '
+                'Add a teammate before work starts.',
+            actionLabel: 'Add another technician',
+            onAction: () => showAssignSheet(context, null, existingJob: job),
+          ),
+          const SizedBox(height: 12),
+        ],
         for (final r in app.myWeekRequests) ...[
-          _WeekRequestCard(
-            request: r,
-            opened: app.openedRequest?.id == r.id,
-            onCheck: () => app.openWeekRequest(r),
+          _ManagerNoticeCard(
+            key: ValueKey('week-request-${r.id}'),
+            title: '${r.technician} asks you to check the week',
+            detail:
+                '${r.taskLabel} at ${r.siteLabel} is a No-Go on '
+                '${formatDate(r.day)}. Find a day and send ${r.technician} a job.',
+            actionLabel: app.openedRequest?.id == r.id
+                ? 'Week shown below'
+                : 'Check the week',
+            actionKey: const ValueKey('check-week-request'),
+            onAction: app.openedRequest?.id == r.id
+                ? null
+                : () => app.openWeekRequest(r),
             onDismiss: () => app.closeWeekRequest(r),
           ),
           const SizedBox(height: 12),
@@ -126,7 +160,14 @@ class _ManagerPlanScreenState extends State<ManagerPlanScreen> with AutoCheck<Ma
             error: error,
             onRetry: check,
             onOpen: best == null ? null : () => _openDay(best),
-            onAssign: bestSlot == null ? null : () => showAssignSheet(context, best!.assessment!, turn: best.turn),
+            onAssign: bestSlot == null
+                ? null
+                : (anchor) => showAssignSheet(
+                    context,
+                    best!.assessment!,
+                    turn: best.turn,
+                    anchor: anchor,
+                  ),
           ),
         ],
         if (week != null)
@@ -134,21 +175,27 @@ class _ManagerPlanScreenState extends State<ManagerPlanScreen> with AutoCheck<Ma
           AnimatedOpacity(
             opacity: checking ? 0.45 : 1,
             duration: const Duration(milliseconds: 150),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              SectionHeader(
-                'Next $managerDays days',
-                trailing: IconButton(
-                  key: const ValueKey('verdict-help'),
-                  tooltip: 'What the verdicts mean',
-                  icon: const Icon(Icons.info_outline_rounded, color: AppColors.text),
-                  onPressed: () => showVerdictHelp(context, manager: true),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SectionHeader(
+                  'Next $managerDays days',
+                  trailing: IconButton(
+                    key: const ValueKey('verdict-help'),
+                    tooltip: 'What the verdicts mean',
+                    icon: const Icon(
+                      Icons.info_outline_rounded,
+                      color: AppColors.text,
+                    ),
+                    onPressed: () => showVerdictHelp(context, manager: true),
+                  ),
                 ),
-              ),
-              _WeekCard(week: week, best: best, onOpen: _openDay),
-              SectionNote(_hoursNote(week)),
-              const SectionHeader('All tasks, same days'),
-              _AllTasksCard(week: week),
-            ]),
+                _WeekCard(week: week, best: best, onOpen: _openDay),
+                SectionNote(_hoursNote(week)),
+                const SectionHeader('All tasks, same days'),
+                _AllTasksCard(week: week),
+              ],
+            ),
           ),
       ],
       sheet: null,
@@ -181,24 +228,33 @@ class _SourceLine extends StatelessWidget {
     }
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 4),
-      child: Row(children: [
-        if (snap.synthetic) ...[
-          Container(
-            key: const ValueKey('synthetic-chip'),
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-            decoration: BoxDecoration(color: AppColors.text, borderRadius: BorderRadius.circular(6)),
-            child: Text(
-              'SYNTHETIC',
-              style: AppText.caption.copyWith(color: Colors.white, fontWeight: FontWeight.w700, letterSpacing: 0.4),
+      child: Row(
+        children: [
+          if (snap.synthetic) ...[
+            Container(
+              key: const ValueKey('synthetic-chip'),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: AppColors.text,
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(
+                'SYNTHETIC',
+                style: AppText.caption.copyWith(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.4,
+                ),
+              ),
             ),
-          ),
-          const SizedBox(width: 8),
-        ] else ...[
-          Icon(icon, size: 16, color: AppColors.secondary),
-          const SizedBox(width: 6),
+            const SizedBox(width: 8),
+          ] else ...[
+            Icon(icon, size: 16, color: AppColors.secondary),
+            const SizedBox(width: 6),
+          ],
+          Flexible(child: Text(text, style: AppText.footnote)),
         ],
-        Flexible(child: Text(text, style: AppText.footnote)),
-      ]),
+      ),
     );
   }
 }
@@ -220,18 +276,23 @@ class TurnLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(top: 2),
-        child: Row(children: [
-          const StatusDot(AppColors.warning),
-          const SizedBox(width: 6),
-          Flexible(
-            child: Text(
-              turnText(turn),
-              style: AppText.subhead.copyWith(color: AppColors.warningText, fontWeight: FontWeight.w600),
+    padding: const EdgeInsets.only(top: 2),
+    child: Row(
+      children: [
+        const StatusDot(AppColors.warning),
+        const SizedBox(width: 6),
+        Flexible(
+          child: Text(
+            turnText(turn),
+            style: AppText.subhead.copyWith(
+              color: AppColors.warningText,
+              fontWeight: FontWeight.w600,
             ),
           ),
-        ]),
-      );
+        ),
+      ],
+    ),
+  );
 }
 
 /// How the manager's screens colour a verdict: a Go close to a limit stays
@@ -245,31 +306,45 @@ class AssigneeLine extends StatelessWidget {
   const AssigneeLine(this.jobs, {super.key});
 
   static String _state(AssignedStatus s) => switch (s) {
-        AssignedStatus.isNew => 'not opened yet',
-        AssignedStatus.planned => 'seen',
-        AssignedStatus.done => 'done',
-      };
+    AssignedStatus.isNew => 'not opened yet',
+    AssignedStatus.planned => 'seen',
+    AssignedStatus.done => 'done',
+  };
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(top: 2),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Padding(
-            padding: EdgeInsets.only(top: 2),
-            child: Icon(Icons.person_rounded, size: 16, color: AppColors.text),
-          ),
-          const SizedBox(width: 4),
-          Flexible(
-            child: Text.rich(TextSpan(children: [
-              for (final (i, j) in jobs.indexed) ...[
-                if (i > 0) const TextSpan(text: ', '),
-                TextSpan(text: j.assignee, style: const TextStyle(fontWeight: FontWeight.w600, color: AppColors.text)),
-                TextSpan(text: ' · ${_state(j.status)}'),
+    padding: const EdgeInsets.only(top: 2),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Padding(
+          padding: EdgeInsets.only(top: 2),
+          child: Icon(Icons.person_rounded, size: 16, color: AppColors.text),
+        ),
+        const SizedBox(width: 4),
+        Flexible(
+          child: Text.rich(
+            TextSpan(
+              children: [
+                for (final (i, j) in jobs.indexed) ...[
+                  if (i > 0) const TextSpan(text: ', '),
+                  TextSpan(
+                    text: j.assignee,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.text,
+                    ),
+                  ),
+                  TextSpan(text: ' · ${_state(j.status)}'),
+                ],
               ],
-            ]), style: AppText.subhead),
+            ),
+            style: AppText.subhead,
           ),
-        ]),
-      );
+        ),
+      ],
+    ),
+  );
 }
 
 /// The best day for the task: verdict, the day and its window, weather that
@@ -282,7 +357,9 @@ class _BestDayCard extends StatelessWidget {
   final String? error;
   final VoidCallback onRetry;
   final VoidCallback? onOpen;
-  final VoidCallback? onAssign;
+
+  /// Gets a context inside the button's [ToastAnchor].
+  final ValueChanged<BuildContext>? onAssign;
 
   const _BestDayCard({
     required this.status,
@@ -316,7 +393,8 @@ class _BestDayCard extends StatelessWidget {
           line = 'Pick a later From day.';
         } else if (best == null) {
           title = 'No safe day';
-          line = 'No ${windowText(week!.task).toLowerCase()} window on the $checked checked days';
+          line =
+              'No ${windowText(week!.task).toLowerCase()} window on the $checked checked days';
         } else {
           final slot = best!.assessment!.workSlot!;
           title = 'Best day: ${formatDate(best!.day)}';
@@ -324,7 +402,8 @@ class _BestDayCard extends StatelessWidget {
         }
         // Best of what was checked, not of the whole week.
         if (partial && checked > 0) {
-          note = 'Only $checked of ${week!.days.length} days have forecast data.';
+          note =
+              'Only $checked of ${week!.days.length} days have forecast data.';
         }
     }
     final hasDay = status.isVerdict && best != null;
@@ -336,58 +415,106 @@ class _BestDayCard extends StatelessWidget {
         side: const BorderSide(color: AppColors.cardBorder),
       ),
       clipBehavior: Clip.antiAlias,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        InkWell(
-          onTap: status == WorkStatus.unknown ? onRetry : onOpen,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
-            child: Row(children: [
-              if (status == WorkStatus.checking)
-                const SizedBox(width: 32, height: 32, child: Padding(padding: EdgeInsets.all(4), child: CircularProgressIndicator(strokeWidth: 3)))
-              else
-                Icon(shown.icon, size: 32, color: shown.color),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(title, key: const ValueKey('best-day-title'), style: AppText.title3),
-                  if (line != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 4),
-                      child: Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                        if (hasDay) VerdictBadge(best!.assessment!.decision),
-                        Text(line, style: AppText.body.copyWith(fontFeatures: tabularFigures)),
-                      ]),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            onTap: status == WorkStatus.unknown ? onRetry : onOpen,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+              child: Row(
+                children: [
+                  if (status == WorkStatus.checking)
+                    const SizedBox(
+                      width: 32,
+                      height: 32,
+                      child: Padding(
+                        padding: EdgeInsets.all(4),
+                        child: CircularProgressIndicator(strokeWidth: 3),
+                      ),
+                    )
+                  else
+                    Icon(shown.icon, size: 32, color: shown.color),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          key: const ValueKey('best-day-title'),
+                          style: AppText.title3,
+                        ),
+                        if (line != null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Wrap(
+                              spacing: 8,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                if (hasDay)
+                                  VerdictBadge(best!.assessment!.decision),
+                                Text(
+                                  line,
+                                  style: AppText.body.copyWith(
+                                    fontFeatures: tabularFigures,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        if (hasDay && best!.assessment!.caution)
+                          Text(
+                            '${best!.assessment!.tightMargins.first.rule.label} close to the limit',
+                            style: AppText.subhead,
+                          ),
+                        if (best?.turn case final turn? when hasDay)
+                          TurnLine(turn),
+                        if (hasDay && week?.bestWhy != null)
+                          Text(week!.bestWhy!, style: AppText.footnote),
+                        if (note != null) Text(note, style: AppText.subhead),
+                        if (jobs.isNotEmpty && hasDay) AssigneeLine(jobs),
+                      ],
                     ),
-                  if (hasDay && best!.assessment!.caution)
-                    Text('${best!.assessment!.tightMargins.first.rule.label} close to the limit', style: AppText.subhead),
-                  if (best?.turn case final turn? when hasDay) TurnLine(turn),
-                  if (hasDay && week?.bestWhy != null) Text(week!.bestWhy!, style: AppText.footnote),
-                  if (note != null) Text(note, style: AppText.subhead),
-                  if (jobs.isNotEmpty && hasDay) AssigneeLine(jobs),
-                ]),
+                  ),
+                  if (status == WorkStatus.unknown)
+                    const Icon(Icons.refresh_rounded, color: AppColors.text)
+                  else if (onOpen != null)
+                    const Icon(
+                      Icons.chevron_right,
+                      color: AppColors.grey,
+                      size: 22,
+                    ),
+                ],
               ),
-              if (status == WorkStatus.unknown)
-                const Icon(Icons.refresh_rounded, color: AppColors.text)
-              else if (onOpen != null)
-                const Icon(Icons.chevron_right, color: AppColors.grey, size: 22),
-            ]),
-          ),
-        ),
-        if (status == WorkStatus.unknown)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-            child: PillButton('Try again', key: const ValueKey('retry-week'), style: PillStyle.tinted, onPressed: onRetry),
-          )
-        else if (hasDay && onAssign != null)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-            child: PillButton(
-              'Assign ${formatDate(best!.day)}',
-              key: const ValueKey('assign-best-day'),
-              onPressed: onAssign,
             ),
           ),
-      ]),
+          if (status == WorkStatus.unknown)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+              child: PillButton(
+                'Try again',
+                key: const ValueKey('retry-week'),
+                style: PillStyle.tinted,
+                onPressed: onRetry,
+              ),
+            )
+          else if (hasDay && onAssign != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+              child: ToastAnchor(
+                child: Builder(
+                  builder: (anchor) => PillButton(
+                    'Assign ${formatDate(best!.day)}',
+                    key: const ValueKey('assign-best-day'),
+                    onPressed: () => onAssign!(anchor),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -399,7 +526,11 @@ class _WeekCard extends StatelessWidget {
   final DayResult? best;
   final ValueChanged<DayResult> onOpen;
 
-  const _WeekCard({required this.week, required this.best, required this.onOpen});
+  const _WeekCard({
+    required this.week,
+    required this.best,
+    required this.onOpen,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -425,7 +556,12 @@ class _DayRow extends StatelessWidget {
   final List<AssignedJob> jobs;
   final VoidCallback? onTap;
 
-  const _DayRow({required this.day, required this.best, required this.jobs, this.onTap});
+  const _DayRow({
+    required this.day,
+    required this.best,
+    required this.jobs,
+    this.onTap,
+  });
 
   static const _weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -437,8 +573,8 @@ class _DayRow extends StatelessWidget {
     final window = a == null
         ? 'No forecast data'
         : slot == null
-            ? 'No safe window'
-            : formatSlot(slot.start, slot.end);
+        ? 'No safe window'
+        : formatSlot(slot.start, slot.end);
     // Only a day that is not a clean Go needs a reason. A Go close to a limit
     // names the limit.
     final String? reason;
@@ -470,19 +606,37 @@ class _DayRow extends StatelessWidget {
                 // Weekday over date: never wraps, lines up down the card.
                 SizedBox(
                   width: 56,
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(_weekdays[d.weekday - 1], style: AppText.headline),
-                    Text(formatDate(d).substring(4), style: AppText.subhead.copyWith(fontFeatures: tabularFigures)),
-                  ]),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(_weekdays[d.weekday - 1], style: AppText.headline),
+                      Text(
+                        formatDate(d).substring(4),
+                        style: AppText.subhead.copyWith(
+                          fontFeatures: tabularFigures,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                        VerdictBadge(a?.decision),
-                        Text(window, style: AppText.body.copyWith(fontFeatures: tabularFigures)),
-                      ]),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          VerdictBadge(a?.decision),
+                          Text(
+                            window,
+                            style: AppText.body.copyWith(
+                              fontFeatures: tabularFigures,
+                            ),
+                          ),
+                        ],
+                      ),
                       if (reason != null) Text(reason, style: AppText.subhead),
                       if (day.turn case final turn?) TurnLine(turn),
                       if (jobs.isNotEmpty) AssigneeLine(jobs),
@@ -492,7 +646,11 @@ class _DayRow extends StatelessWidget {
                 if (onTap != null)
                   const Padding(
                     padding: EdgeInsets.only(top: 2),
-                    child: Icon(Icons.chevron_right, color: AppColors.grey, size: 22),
+                    child: Icon(
+                      Icons.chevron_right,
+                      color: AppColors.grey,
+                      size: 22,
+                    ),
                   ),
               ],
             ),
@@ -516,84 +674,105 @@ class _AllTasksCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
     final days = [for (final d in week.days) d.day];
-    Widget cells(List<Widget> children) => Row(children: [
-          for (final c in children) SizedBox(width: 38, child: Center(child: c)),
-        ]);
-    return InsetCard(key: const ValueKey('all-tasks'), children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(16, 10, 12, 2),
-        child: Row(children: [
-          const Expanded(child: SizedBox()),
-          cells([for (final d in days) Text(_weekdays[d.weekday - 1], style: AppText.footnote)]),
-        ]),
-      ),
-      for (final t in app.planTasks)
-        () {
-          final verdicts = [for (final d in days) app.assessDay(week.snapshot, week.site, t, d)];
-          final selected = t.id == week.task.id;
-          return Semantics(
-            selected: selected,
-            label: '${t.label}: ${[
-              for (final (i, a) in verdicts.indexed) '${_weekdays[days[i].weekday - 1]} ${a?.decision.label ?? 'no data'}'
-            ].join(', ')}',
-            child: Material(
-              color: selected ? AppColors.accentTint : Colors.transparent,
-              child: InkWell(
-                onTap: selected ? null : () => app.chooseTask(t.id),
-                child: ExcludeSemantics(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
-                    child: Row(children: [
-                      Expanded(
-                        child: Text(
-                          t.label,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppText.subhead.copyWith(
-                            color: AppColors.text,
-                            fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
+    Widget cells(List<Widget> children) => Row(
+      children: [
+        for (final c in children) SizedBox(width: 38, child: Center(child: c)),
+      ],
+    );
+    return InsetCard(
+      key: const ValueKey('all-tasks'),
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 12, 2),
+          child: Row(
+            children: [
+              const Expanded(child: SizedBox()),
+              cells([
+                for (final d in days)
+                  Text(_weekdays[d.weekday - 1], style: AppText.footnote),
+              ]),
+            ],
+          ),
+        ),
+        for (final t in app.planTasks)
+          () {
+            final verdicts = [
+              for (final d in days)
+                app.assessDay(week.snapshot, week.site, t, d),
+            ];
+            final selected = t.id == week.task.id;
+            return Semantics(
+              selected: selected,
+              label:
+                  '${t.label}: ${[for (final (i, a) in verdicts.indexed) '${_weekdays[days[i].weekday - 1]} ${a?.decision.label ?? 'no data'}'].join(', ')}',
+              child: Material(
+                color: selected ? AppColors.accentTint : Colors.transparent,
+                child: InkWell(
+                  onTap: selected ? null : () => app.chooseTask(t.id),
+                  child: ExcludeSemantics(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              t.label,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppText.subhead.copyWith(
+                                color: AppColors.text,
+                                fontWeight: selected
+                                    ? FontWeight.w700
+                                    : FontWeight.w400,
+                              ),
+                            ),
                           ),
-                        ),
+                          cells([
+                            for (final a in verdicts)
+                              () {
+                                final st = _shown(
+                                  a == null
+                                      ? WorkStatus.unknown
+                                      : WorkStatus.of(a),
+                                );
+                                return Icon(st.icon, size: 22, color: st.color);
+                              }(),
+                          ]),
+                        ],
                       ),
-                      cells([
-                        for (final a in verdicts)
-                          () {
-                            final st = _shown(a == null ? WorkStatus.unknown : WorkStatus.of(a));
-                            return Icon(st.icon, size: 22, color: st.color);
-                          }(),
-                      ]),
-                    ]),
+                    ),
                   ),
                 ),
               ),
-            ),
-          );
-        }(),
-    ]);
+            );
+          }(),
+      ],
+    );
   }
 }
 
-/// A technician's No-Go request, shown to the manager on the Plan tab:
-/// "Check the week" fills the form with its site, task and day; assigning a
-/// day to that technician answers it.
-class _WeekRequestCard extends StatelessWidget {
-  final WeekRequest request;
-  final bool opened;
-  final VoidCallback onCheck;
-  final VoidCallback onDismiss;
+/// A manager notice, shown above the Plan form.
+class _ManagerNoticeCard extends StatelessWidget {
+  final String title;
+  final String detail;
+  final String actionLabel;
+  final Key? actionKey;
+  final VoidCallback? onAction;
+  final VoidCallback? onDismiss;
 
-  const _WeekRequestCard({
-    required this.request,
-    required this.opened,
-    required this.onCheck,
-    required this.onDismiss,
+  const _ManagerNoticeCard({
+    super.key,
+    required this.title,
+    required this.detail,
+    required this.actionLabel,
+    this.actionKey,
+    required this.onAction,
+    this.onDismiss,
   });
 
   @override
   Widget build(BuildContext context) {
-    final r = request;
     return Container(
-      key: ValueKey('week-request-${r.id}'),
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
       decoration: BoxDecoration(
         color: AppColors.card,
@@ -603,34 +782,43 @@ class _WeekRequestCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(children: [
-            const Icon(Icons.notifications_active_rounded, size: 22, color: AppColors.text),
-            const SizedBox(width: 8),
-            Expanded(child: Text('${r.technician} asks you to check the week', style: AppText.headline)),
-          ]),
-          const SizedBox(height: 4),
-          Text(
-            '${r.taskLabel} at ${r.siteLabel} is a No-Go on ${formatDate(r.day)}. '
-            'Find a day and send ${r.technician} a job.',
-            style: AppText.subhead,
-          ),
-          const SizedBox(height: 10),
-          Row(children: [
-            Expanded(
-              child: PillButton(
-                opened ? 'Week shown below' : 'Check the week',
-                key: const ValueKey('check-week-request'),
-                style: opened ? PillStyle.tinted : PillStyle.filled,
-                onPressed: opened ? null : onCheck,
+          Row(
+            children: [
+              const Icon(
+                Icons.notifications_active_rounded,
+                size: 22,
+                color: AppColors.text,
               ),
-            ),
-            const SizedBox(width: 8),
-            TextButton(
-              onPressed: onDismiss,
-              style: TextButton.styleFrom(foregroundColor: AppColors.secondary, textStyle: AppText.headline),
-              child: const Text('Dismiss'),
-            ),
-          ]),
+              const SizedBox(width: 8),
+              Expanded(child: Text(title, style: AppText.headline)),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(detail, style: AppText.subhead),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: PillButton(
+                  actionLabel,
+                  key: actionKey,
+                  style: onAction == null ? PillStyle.tinted : PillStyle.filled,
+                  onPressed: onAction,
+                ),
+              ),
+              if (onDismiss != null) ...[
+                const SizedBox(width: 8),
+                TextButton(
+                  onPressed: onDismiss,
+                  style: TextButton.styleFrom(
+                    foregroundColor: AppColors.secondary,
+                    textStyle: AppText.headline,
+                  ),
+                  child: const Text('Dismiss'),
+                ),
+              ],
+            ],
+          ),
         ],
       ),
     );

@@ -49,12 +49,19 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     }
     for (final id in taskIds) {
       final task = app.rules.tasks[id];
-      if (task == null || _weather.containsKey(id) || _loading.contains(id)) continue;
+      if (task == null || _weather.containsKey(id) || _loading.contains(id))
+        continue;
       _loading.add(id);
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         try {
-          final week = await app.checkDays(app.siteById(app.form.siteId), task, app.clock.today, scheduleDays);
-          if (mounted && key == _weatherKey) setState(() => _weather[id] = week);
+          final week = await app.checkDays(
+            app.siteById(app.form.siteId),
+            task,
+            app.clock.today,
+            scheduleDays,
+          );
+          if (mounted && key == _weatherKey)
+            setState(() => _weather[id] = week);
         } on Object {
           // No forecast for these days: the row stays grey.
         } finally {
@@ -80,14 +87,103 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     final week = _weather[taskId];
     final d = week?.days.where((d) => d.day == day).firstOrNull;
     if (week == null || d?.assessment == null) return;
-    Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => ResultScreen(
-        result: CheckResult(d!.assessment!, week.snapshot),
-        forManager: true,
-        turn: d.turn,
-        backLabel: 'Schedule',
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ResultScreen(
+          result: CheckResult(d!.assessment!, week.snapshot),
+          forManager: true,
+          turn: d.turn,
+          backLabel: 'Schedule',
+        ),
       ),
-    ));
+    );
+  }
+
+  /// Drops [job] on [person]'s row on [day]. Keeps its time of day if the
+  /// weather holds then, else takes that day's first safe slot. Refuses a day
+  /// with no safe slot, or a person who is busy then.
+  Future<void> _move(
+    AppState app,
+    AssignedJob job,
+    String person,
+    DateTime day,
+  ) async {
+    final oldDay = siteDay(job.start);
+    if (person == job.assignee && day == oldDay) return;
+    final messenger = ScaffoldMessenger.of(context);
+    void say(String text, {SnackBarAction? action}) => messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(text),
+          duration: const Duration(seconds: 6),
+          persist: false,
+          action: action,
+        ),
+      );
+
+    final task = app.rules.tasks[job.taskId];
+    if (task == null)
+      return say('Cannot move: ${job.taskLabel} is not a known task.');
+    final WeekResult week;
+    try {
+      week = await app.checkDays(app.siteById(job.siteId), task, day, 1);
+    } on Object {
+      return say('Cannot move: no forecast for ${formatDate(day)}.');
+    }
+    if (!mounted) return;
+    final a = week.days.firstOrNull?.assessment;
+    if (a == null)
+      return say('Cannot move: no forecast for ${formatDate(day)}.');
+
+    TimeSlot? slot;
+    // Same time of day, if every limit holds then.
+    final sameTime = AppState.workStart(day)
+        .add(job.start.difference(AppState.workStart(oldDay)));
+    if (!sameTime.isBefore(AppState.workStart(day)) &&
+        !sameTime.add(job.needs).isAfter(AppState.workEnd(day))) {
+      final at = checkTask(
+        rows: week.snapshot.rows,
+        task: task,
+        site: a.site,
+        plannedStart: sameTime,
+        required: job.needs,
+        periodEnd: AppState.workEnd(day),
+      );
+      if (at.decision == Decision.go) slot = at.workSlot;
+    }
+    slot ??= a.workSlot;
+    if (slot == null)
+      return say(
+        '${job.taskLabel} does not fit on ${formatDate(day)}: ${dayReason(a)}',
+      );
+    for (final member
+        in app.teamFor(job).where((j) => j.status != AssignedStatus.done)) {
+      final assignedTo = member.id == job.id ? person : member.assignee;
+      if (app.busyReason(assignedTo, slot, exceptTeamId: job.teamKey)
+          case final busy?) {
+        return say(
+          '${assignedTo.split(' ').first} is not free on ${formatDate(day)}: ${busy.toLowerCase()}.',
+        );
+      }
+    }
+    if (app.busyReason(person, slot, exceptTeamId: job.teamKey)
+        case final busy?) {
+      return say(
+        '${person.split(' ').first} is not free on ${formatDate(day)}: ${busy.toLowerCase()}.',
+      );
+    }
+    final before = await app.moveJob(job, assignee: person, slot: slot);
+    if (!mounted) return;
+    setState(() => _day = day);
+    say(
+      'Moved ${job.taskLabel} to ${person.split(' ').first}, ${formatDate(day)} ${formatSlot(slot.start, slot.end)}.',
+      action: SnackBarAction(
+        label: 'Undo',
+        textColor: Colors.white,
+        onPressed: () => app.replaceTeam(before),
+      ),
+    );
   }
 
   Future<void> _seed(AppState app) async {
@@ -97,7 +193,9 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     setState(() => _seeding = false);
     showToast(
       context,
-      added == 0 ? 'No day with suitable weather for the example jobs.' : 'Added $added example jobs.',
+      added == 0
+          ? 'No day with suitable weather for the example jobs.'
+          : 'Added $added example jobs.',
     );
   }
 
@@ -105,13 +203,25 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
     final today = app.clock.today;
-    final days = [for (var i = 0; i < scheduleDays; i++) today.add(Duration(days: i))];
+    final days = [
+      for (var i = 0; i < scheduleDays; i++) today.add(Duration(days: i)),
+    ];
     final people = app.assignablePeople;
+    final site = app.siteById(app.form.siteId);
     final weekJobs = [
       for (final j in app.assigned)
-        if (!siteDay(j.start).isBefore(today) && siteDay(j.start).isBefore(days.last.add(const Duration(days: 1)))) j,
+        if (!siteDay(j.start).isBefore(today) &&
+            siteDay(j.start).isBefore(days.last.add(const Duration(days: 1))))
+          j,
     ];
-    final site = app.siteById(app.form.siteId);
+    final needsSecondTechnician = [
+      for (final j in weekJobs)
+        if (j.siteId == site.id &&
+            !j.simulated &&
+            j.status != AssignedStatus.done &&
+            !app.hasTwoTechnicians(j.id))
+          j,
+    ];
     _ensureWeather(app, {
       ?_taskId,
       for (final j in weekJobs)
@@ -124,12 +234,40 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
         children: [
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(AppSizes.page, 4, AppSizes.page, 24),
+              padding: const EdgeInsets.fromLTRB(
+                AppSizes.page,
+                4,
+                AppSizes.page,
+                24,
+              ),
               children: [
                 Text('Next $scheduleDays days', style: AppText.title2),
                 Text(site.label, style: AppText.subhead),
                 const SizedBox(height: 12),
-                _TaskFilter(tasks: app.planTasks, selected: _taskId, onChanged: (id) => setState(() => _taskId = id)),
+                _TaskFilter(
+                  tasks: app.planTasks,
+                  selected: _taskId,
+                  onChanged: (id) => setState(() => _taskId = id),
+                ),
+                if (needsSecondTechnician.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  const SectionHeader('Needs a second technician'),
+                  InsetCard(
+                    children: [
+                      for (final j in needsSecondTechnician)
+                        ListRow(
+                          title: j.taskLabel,
+                          detail:
+                              '${j.assignee} · ${formatDate(j.start)} · ${formatSlot(j.start, j.end)}',
+                          trailing: TextButton(
+                            onPressed: () =>
+                                showAssignSheet(context, null, existingJob: j),
+                            child: const Text('Add technician'),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 12),
                 _Grid(
                   days: days,
@@ -141,6 +279,12 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                   verdict: _verdict,
                   selectedDay: selectedDay,
                   onDay: (d) => setState(() => _day = d == _day ? null : d),
+                  onMove: (job, person, day) => _move(app, job, person, day),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'Drag a job to another day or technician to move it.',
+                  style: AppText.caption,
                 ),
                 if (!weekJobs.any((j) => j.simulated)) ...[
                   const SizedBox(height: 16),
@@ -188,21 +332,37 @@ class _TaskFilter extends StatelessWidget {
   final String? selected;
   final ValueChanged<String?> onChanged;
 
-  const _TaskFilter({required this.tasks, required this.selected, required this.onChanged});
+  const _TaskFilter({
+    required this.tasks,
+    required this.selected,
+    required this.onChanged,
+  });
 
   static const _all = '';
 
   static Widget _badge(TaskStyle style) => Container(
-        width: 26,
-        height: 22,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(color: style.color, borderRadius: BorderRadius.circular(5)),
-        child: Text(style.code, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
-      );
+    width: 26,
+    height: 22,
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      color: style.color,
+      borderRadius: BorderRadius.circular(5),
+    ),
+    child: Text(
+      style.code,
+      style: const TextStyle(
+        color: Colors.white,
+        fontSize: 11,
+        fontWeight: FontWeight.w700,
+      ),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
-    final current = selected == null ? null : tasks.where((t) => t.id == selected).firstOrNull;
+    final current = selected == null
+        ? null
+        : tasks.where((t) => t.id == selected).firstOrNull;
     return DropdownMenu<String>(
       key: const ValueKey('schedule-task'),
       initialSelection: selected ?? _all,
@@ -211,11 +371,18 @@ class _TaskFilter extends StatelessWidget {
       textStyle: AppText.body,
       leadingIcon: current == null
           ? null
-          : Padding(padding: const EdgeInsets.only(left: 12, right: 4), child: _badge(TaskStyle.of(current.id, current.label))),
+          : Padding(
+              padding: const EdgeInsets.only(left: 12, right: 4),
+              child: _badge(TaskStyle.of(current.id, current.label)),
+            ),
       dropdownMenuEntries: [
         const DropdownMenuEntry(value: _all, label: 'All jobs'),
         for (final t in tasks)
-          DropdownMenuEntry(value: t.id, label: t.label, leadingIcon: _badge(TaskStyle.of(t.id, t.label))),
+          DropdownMenuEntry(
+            value: t.id,
+            label: t.label,
+            leadingIcon: _badge(TaskStyle.of(t.id, t.label)),
+          ),
       ],
       onSelected: (id) => onChanged(id == null || id == _all ? null : id),
     );
@@ -249,6 +416,9 @@ class _Grid extends StatelessWidget {
   final DateTime? selectedDay;
   final ValueChanged<DateTime> onDay;
 
+  /// A job dropped on a person's row on a day.
+  final void Function(AssignedJob job, String person, DateTime day) onMove;
+
   const _Grid({
     required this.days,
     required this.today,
@@ -259,28 +429,57 @@ class _Grid extends StatelessWidget {
     required this.verdict,
     required this.selectedDay,
     required this.onDay,
+    required this.onMove,
   });
 
   static const _nameWidth = 58.0;
   static const _rowHeight = 52.0;
 
-  Widget _cell(DateTime day, Widget child, {Color? color}) {
+  /// [person]: a technician's cell, where jobs can be dropped.
+  Widget _cell(DateTime day, Widget child, {Color? color, String? person}) {
     final selected = day == selectedDay;
+    Widget box(AssignedJob? hovering) {
+      // While a job hovers: the weather for its task that day (if known).
+      final hint = hovering == null
+          ? null
+          : hovering.siteId == siteId
+          ? _verdictFill(verdict(hovering.taskId, day))
+          : AppColors.fill;
+      return Container(
+        height: _rowHeight,
+        margin: const EdgeInsets.all(1.5),
+        decoration: BoxDecoration(
+          color: hint ?? color ?? (selected ? AppColors.fill : null),
+          borderRadius: BorderRadius.circular(8),
+          border: hovering != null || selected
+              ? Border.all(color: AppColors.text, width: 2)
+              : null,
+        ),
+        alignment: Alignment.center,
+        child: child,
+      );
+    }
+
     return Expanded(
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () => onDay(day),
-        child: Container(
-          height: _rowHeight,
-          margin: const EdgeInsets.all(1.5),
-          decoration: BoxDecoration(
-            color: color ?? (selected ? AppColors.fill : null),
-            borderRadius: BorderRadius.circular(8),
-            border: selected ? Border.all(color: AppColors.text, width: 2) : null,
-          ),
-          alignment: Alignment.center,
-          child: child,
-        ),
+        child: person == null
+            ? box(null)
+            : DragTarget<AssignedJob>(
+                onWillAcceptWithDetails: (d) =>
+                    !(d.data.assignee == person &&
+                        siteDay(d.data.start) == day) &&
+                    !jobs.any(
+                      (j) =>
+                          j.id != d.data.id &&
+                          j.teamKey == d.data.teamKey &&
+                          j.assignee == person,
+                    ),
+                onAcceptWithDetails: (d) => onMove(d.data, person, day),
+                builder: (context, candidates, _) =>
+                    box(candidates.firstOrNull),
+              ),
       ),
     );
   }
@@ -312,12 +511,18 @@ class _Grid extends StatelessWidget {
                           formatWeekdayShort(d),
                           style: AppText.footnote.copyWith(
                             color: AppColors.text,
-                            fontWeight: d == today ? FontWeight.w800 : FontWeight.w500,
+                            fontWeight: d == today
+                                ? FontWeight.w800
+                                : FontWeight.w500,
                           ),
                         ),
                         Text(
                           '${d.day}',
-                          style: AppText.headline.copyWith(fontWeight: d == today ? FontWeight.w800 : FontWeight.w500),
+                          style: AppText.headline.copyWith(
+                            fontWeight: d == today
+                                ? FontWeight.w800
+                                : FontWeight.w500,
+                          ),
                         ),
                       ],
                     ),
@@ -334,13 +539,20 @@ class _Grid extends StatelessWidget {
                   width: _nameWidth,
                   child: Text(
                     'Weather\n${TaskStyle.of(t.id, t.label).code}',
-                    style: AppText.footnote.copyWith(color: AppColors.text, fontWeight: FontWeight.w600),
+                    style: AppText.footnote.copyWith(
+                      color: AppColors.text,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
                 for (final d in days)
                   () {
                     final a = verdict(t.id, d);
-                    return _cell(d, Icon(_verdictIcon(a), color: AppColors.text, size: 22), color: _verdictFill(a));
+                    return _cell(
+                      d,
+                      Icon(_verdictIcon(a), color: AppColors.text, size: 22),
+                      color: _verdictFill(a),
+                    );
                   }(),
               ],
             ),
@@ -352,7 +564,10 @@ class _Grid extends StatelessWidget {
                   child: Text(
                     p.split(' ').first,
                     overflow: TextOverflow.ellipsis,
-                    style: AppText.subhead.copyWith(color: AppColors.text, fontWeight: FontWeight.w600),
+                    style: AppText.subhead.copyWith(
+                      color: AppColors.text,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
                 for (final d in days)
@@ -363,13 +578,39 @@ class _Grid extends StatelessWidget {
                       children: [
                         for (final j in jobs)
                           if (j.assignee == p && siteDay(j.start) == d)
-                            _JobBlock(
-                              job: j,
-                              faded: t != null && j.taskId != t.id,
-                              fits: j.siteId == siteId ? verdict(j.taskId, d) : null,
-                            ),
+                            () {
+                              final block = _JobBlock(
+                                job: j,
+                                faded: t != null && j.taskId != t.id,
+                                fits: j.siteId == siteId
+                                    ? verdict(j.taskId, d)
+                                    : null,
+                              );
+                              // Done jobs stay where they were done.
+                              if (j.status == AssignedStatus.done) return block;
+                              return Draggable<AssignedJob>(
+                                key: ValueKey('drag-job-${j.id}'),
+                                data: j,
+                                feedback: Material(
+                                  color: Colors.transparent,
+                                  child: Transform.scale(
+                                    scale: 1.3,
+                                    child: block,
+                                  ),
+                                ),
+                                childWhenDragging: Opacity(
+                                  opacity: 0.3,
+                                  child: block,
+                                ),
+                                child: MouseRegion(
+                                  cursor: SystemMouseCursors.grab,
+                                  child: block,
+                                ),
+                              );
+                            }(),
                       ],
                     ),
+                    person: p,
                   ),
               ],
             ),
@@ -399,10 +640,17 @@ class _JobBlock extends StatelessWidget {
           Container(
             margin: const EdgeInsets.symmetric(vertical: 1),
             padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-            decoration: BoxDecoration(color: style.color, borderRadius: BorderRadius.circular(6)),
+            decoration: BoxDecoration(
+              color: style.color,
+              borderRadius: BorderRadius.circular(6),
+            ),
             child: Text(
               style.code,
-              style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
           // The weather dot on the block's corner.
@@ -449,13 +697,19 @@ class _DayDetail extends StatelessWidget {
     required this.onOpen,
   });
 
-  static const _chevron = Icon(Icons.chevron_right, color: AppColors.grey, size: 22);
+  static const _chevron = Icon(
+    Icons.chevron_right,
+    color: AppColors.grey,
+    size: 22,
+  );
 
   static String _why(Assessment a) {
     final slot = a.workSlot;
     return switch (a.decision) {
-      Decision.go => 'Fits ${formatSlot(slot!.start, slot.end)}${a.caution ? ', close to a limit' : ''}',
-      Decision.delay => 'Fits ${formatSlot(slot!.start, slot.end)}, later start',
+      Decision.go =>
+        'Fits ${formatSlot(slot!.start, slot.end)}${a.caution ? ', close to a limit' : ''}',
+      Decision.delay =>
+        'Fits ${formatSlot(slot!.start, slot.end)}, later start',
       Decision.noGo => 'Does not fit: ${dayReason(a)}',
     };
   }
@@ -465,6 +719,14 @@ class _DayDetail extends StatelessWidget {
     final app = context.read<AppState>();
     final t = task;
     final a = t == null ? null : verdict(t.id, day);
+    final unassignableJobs = <AssignedJob>[];
+    final seenTeams = <String>{};
+    for (final job in jobs) {
+      if ((app.canUnassign(job.id) || app.canUnassignTeam(job.id)) &&
+          seenTeams.add(job.teamKey)) {
+        unassignableJobs.add(job);
+      }
+    }
     return InsetCard(
       key: const ValueKey('day-detail'),
       children: [
@@ -482,39 +744,56 @@ class _DayDetail extends StatelessWidget {
             key: const ValueKey('schedule-task-detail'),
             onTap: a == null ? null : () => onOpen(t.id),
             child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
-            child: Row(
-              children: [
-                Container(
-                  width: 36,
-                  height: 36,
-                  decoration: BoxDecoration(color: _verdictFill(a), shape: BoxShape.circle),
-                  child: Icon(_verdictIcon(a), color: AppColors.text, size: 22),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(t.label, style: AppText.headline),
-                      Text(
-                        a == null ? 'No forecast for this day' : _why(a),
-                        style: AppText.subhead.copyWith(color: AppColors.text),
+              padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
+              child: Row(
+                children: [
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: _verdictFill(a),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      _verdictIcon(a),
+                      color: AppColors.text,
+                      size: 22,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(t.label, style: AppText.headline),
+                        Text(
+                          a == null ? 'No forecast for this day' : _why(a),
+                          style: AppText.subhead.copyWith(
+                            color: AppColors.text,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (a != null && a.workSlot != null)
+                    ToastAnchor(
+                      child: Builder(
+                        builder: (anchor) => FilledButton(
+                          key: const ValueKey('schedule-assign'),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: AppColors.text,
+                            foregroundColor: Colors.white,
+                          ),
+                          onPressed: () =>
+                              showAssignSheet(context, a, anchor: anchor),
+                          child: const Text('Assign'),
+                        ),
                       ),
-                    ],
-                  ),
-                ),
-                if (a != null && a.workSlot != null)
-                  FilledButton(
-                    key: const ValueKey('schedule-assign'),
-                    style: FilledButton.styleFrom(backgroundColor: AppColors.text, foregroundColor: Colors.white),
-                    onPressed: () => showAssignSheet(context, a),
-                    child: const Text('Assign'),
-                  ),
-                if (a != null) ...[const SizedBox(width: 4), _chevron],
-              ],
+                    ),
+                  if (a != null) ...[const SizedBox(width: 4), _chevron],
+                ],
+              ),
             ),
-          ),
           ),
         if (jobs.isEmpty)
           const Padding(
@@ -530,57 +809,75 @@ class _DayDetail extends StatelessWidget {
               key: ValueKey('schedule-job-${j.id}'),
               onTap: v == null ? null : () => onOpen(j.taskId),
               child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
-              child: Row(
-                children: [
-                  Container(
-                    width: 36,
-                    height: 36,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(color: style.color, borderRadius: BorderRadius.circular(8)),
-                    child: Text(
-                      style.code,
-                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('${j.assignee} · ${formatSlot(j.start, j.end)}', style: AppText.headline),
-                        Row(
-                          children: [
-                            if (v != null) ...[
-                              Container(
-                                width: 10,
-                                height: 10,
-                                decoration: BoxDecoration(color: _verdictFill(v), shape: BoxShape.circle),
-                              ),
-                              const SizedBox(width: 6),
-                            ],
-                            Flexible(
-                              child: Text(
-                                v == null
-                                    ? j.taskLabel
-                                    : '${j.taskLabel}: ${_why(v).replaceFirst('Fits', 'weather fits')}',
-                                style: AppText.subhead,
-                              ),
-                            ),
-                          ],
+                padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 36,
+                      height: 36,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: style.color,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        style.code,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w700,
                         ),
-                      ],
+                      ),
                     ),
-                  ),
-                  IconButton(
-                    tooltip: 'Unassign ${j.assignee}',
-                    icon: const Icon(Icons.undo_rounded, color: AppColors.text),
-                    onPressed: () => unassignWithUndo(context, app, j),
-                  ),
-                  if (v != null) _chevron,
-                ],
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${j.assignee} · ${formatSlot(j.start, j.end)}',
+                            style: AppText.headline,
+                          ),
+                          Row(
+                            children: [
+                              if (v != null) ...[
+                                Container(
+                                  width: 10,
+                                  height: 10,
+                                  decoration: BoxDecoration(
+                                    color: _verdictFill(v),
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                              ],
+                              Flexible(
+                                child: Text(
+                                  v == null
+                                      ? j.taskLabel
+                                      : '${j.taskLabel}: ${_why(v).replaceFirst('Fits', 'weather fits')}',
+                                  style: AppText.subhead,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (unassignableJobs.any((job) => job.id == j.id))
+                      IconButton(
+                        tooltip: app.canUnassignTeam(j.id)
+                            ? 'Unassign both technicians'
+                            : 'Unassign ${j.assignee}',
+                        icon: const Icon(
+                          Icons.undo_rounded,
+                          color: AppColors.text,
+                        ),
+                        onPressed: () => unassignWithUndo(context, app, j),
+                      ),
+                    if (v != null) _chevron,
+                  ],
+                ),
               ),
-            ),
             );
           }(),
       ],
