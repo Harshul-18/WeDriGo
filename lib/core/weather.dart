@@ -34,6 +34,11 @@ String weatherEndpoint = defaultWeatherEndpoint;
 /// every check uses a saved or bundled forecast.
 bool phoneDataOff = false;
 
+/// The organizers enable the weather API on the hackathon day (3 Dec 2026).
+/// Until then the app only uses the fake test site's synthetic data.
+/// Turn the API on with `--dart-define=WEDRIGO_USE_API=true`.
+const bool useWeatherApi = bool.fromEnvironment('WEDRIGO_USE_API');
+
 /// Thrown instead of a network call while [phoneDataOff] is on.
 class NoDataSignal implements Exception {
   const NoDataSignal();
@@ -89,6 +94,9 @@ class ForecastSnapshot {
   /// True for the forecast copy shipped with the app for offline demos.
   final bool bundled;
 
+  /// True for made-up weather (the fake test site). Never a real forecast.
+  final bool synthetic;
+
   const ForecastSnapshot({
     required this.siteId,
     required this.from,
@@ -97,10 +105,13 @@ class ForecastSnapshot {
     required this.rows,
     this.fromCache = false,
     this.bundled = false,
+    this.synthetic = false,
   });
 
-  /// "Live", "Offline copy" or "Bundled demo copy".
-  String get sourceLabel => bundled ? 'Bundled demo copy' : (fromCache ? 'Offline copy' : 'Live');
+  /// "FAKE test data", "Live", "Offline copy" or "Bundled demo copy".
+  String get sourceLabel => synthetic
+      ? 'FAKE test data'
+      : (bundled ? 'Bundled demo copy' : (fromCache ? 'Offline copy' : 'Live'));
 
   Set<String> get variables => rows.isEmpty ? {} : rows.first.values.keys.toSet();
 
@@ -121,6 +132,7 @@ class ForecastSnapshot {
         ],
         fromCache: fromCache,
         bundled: bundled,
+        synthetic: synthetic,
       );
 
   Map<String, dynamic> toJson() => {
@@ -128,6 +140,7 @@ class ForecastSnapshot {
         'from': from.toIso8601String(),
         'to': to.toIso8601String(),
         'fetchedAt': fetchedAt.toIso8601String(),
+        if (synthetic) 'synthetic': true,
         'rows': [
           for (final r in rows) {'t': r.time.millisecondsSinceEpoch, 'v': r.values},
         ],
@@ -152,6 +165,7 @@ class ForecastSnapshot {
             ),
         ],
         fromCache: true,
+        synthetic: json['synthetic'] == true,
       );
 }
 
@@ -319,7 +333,8 @@ Future<ForecastSnapshot> fetchForecast({
 }
 
 /// Parses `assets/demo_forecast.json`: one site's API values, one list per
-/// variable at a fixed step, fetched once from the organisers' API.
+/// variable at a fixed step, fetched once from the organisers' API. Also
+/// parses `assets/fake_forecast.json`, which sets `"synthetic": true`.
 ForecastSnapshot parseBundledForecast(String json, Set<String> wanted) {
   final d = jsonDecode(json) as Map<String, dynamic>;
   final start = d['start'] as int;
@@ -348,6 +363,7 @@ ForecastSnapshot parseBundledForecast(String json, Set<String> wanted) {
     rows: all,
     fromCache: true,
     bundled: true,
+    synthetic: d['synthetic'] == true,
   );
 }
 
@@ -385,6 +401,14 @@ class ForecastCache {
     ]);
   }
 
+  /// The synthetic data for [siteId], when it is the fake test site.
+  ForecastSnapshot? syntheticFor(String siteId) {
+    for (final b in bundled) {
+      if (b.synthetic && b.siteId == siteId) return b;
+    }
+    return null;
+  }
+
   Future<ForecastSnapshot?> findCovering(
     String siteId,
     DateTime from,
@@ -410,6 +434,20 @@ Future<ForecastSnapshot> loadForecast({
   required Set<String> variables,
   required ForecastCache cache,
 }) async {
+  // The fake test site never calls the API: its only weather is synthetic.
+  final fake = cache.syntheticFor(site.id);
+  if (fake != null) {
+    final slice = fake.slice(from, to);
+    if (slice.rows.isEmpty) {
+      throw NoForecastData('The fake test site only has synthetic data from '
+          '${site.rangeLabel ?? 'February 2026'}.');
+    }
+    return slice;
+  }
+  if (!useWeatherApi) {
+    throw NoForecastData('The weather API is switched off until the hackathon. '
+        'Use the FAKE test site (synthetic data).');
+  }
   try {
     final snapshot = await fetchForecast(
       site: site,

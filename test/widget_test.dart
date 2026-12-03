@@ -170,15 +170,15 @@ repair,technician,Repair,3,t_2m,>,-5,°C
       assess(gusts([5, 15, ...List.filled(8, 5)])),
       assess(gusts(List.filled(8, 15))),
     ]) {
-      final tech = crewAlertText(a, climbDown: const Duration(minutes: 20));
-      final manager = crewAlertText(a, audience: Role.manager);
+      final tech = alertText(a, climbDown: const Duration(minutes: 20));
+      final manager = alertText(a, audience: Role.manager);
       expect(tech.length, lessThanOrEqualTo(160));
       expect(manager.length, lessThanOrEqualTo(160));
       expect(tech, isNot(manager));
     }
     final delay = assess(gusts([5, 15, ...List.filled(8, 5)]));
-    expect(crewAlertText(delay, audience: Role.manager), contains('Reschedule'));
-    expect(crewAlertText(delay), contains('wind gusts'));
+    expect(alertText(delay, audience: Role.manager), contains('Reschedule'));
+    expect(alertText(delay), contains('wind gusts'));
   });
 
   group('sites CSV date range', () {

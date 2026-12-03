@@ -167,7 +167,7 @@ String? _mainHazard(Assessment a) {
 ///
 /// Technicians get what to do on site. The site manager gets the
 /// scheduling consequence of the same forecast.
-String crewAlertText(Assessment a, {Duration? climbDown, Role audience = Role.technician}) {
+String alertText(Assessment a, {Duration? climbDown, Role audience = Role.technician}) {
   final slot = a.workSlot;
   final down = a.mustBeDownBy;
   final by = climbDown == null ? null : a.climbDownBy(climbDown);
@@ -193,9 +193,9 @@ String crewAlertText(Assessment a, {Duration? climbDown, Role audience = Role.te
       Decision.delay => 'planned ${formatClock(a.plannedStart)} fails$because. '
           'Reschedule to ${formatDayTime(slot!.start)}.',
       Decision.noGo => 'no ${formatDuration(a.required)} window until '
-          '${formatDayTime(a.periodEnd)}$because. Reassign crew.',
+          '${formatDayTime(a.periodEnd)}$because. Reassign the job.',
     };
-    close = 'Confirm crew.';
+    close = 'Confirm with the technician.';
   }
   final text = 'WeDriGo ${a.decision.label.toUpperCase()}'
       '${a.caution ? ' (tight)' : ''} ${a.task.label}, ${a.site.label}: '

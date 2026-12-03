@@ -655,9 +655,10 @@ TimeSlot? earliestSlot({
 
 class PlanJob {
   final TaskRule task;
-  final String crew;
+  /// Who does it: a person's name today; a group would work the same way.
+  final String assignee;
 
-  const PlanJob(this.task, this.crew);
+  const PlanJob(this.task, this.assignee);
 }
 
 class PlannedJob {
@@ -667,7 +668,7 @@ class PlannedJob {
   /// Assigned slot, or null when the job does not fit.
   final TimeSlot? slot;
 
-  /// Earliest slot the weather allows, ignoring the crew's other jobs.
+  /// Earliest slot the weather allows, ignoring the assignee's other jobs.
   final TimeSlot? weatherSlot;
 
   const PlannedJob(this.job, this.required, this.slot, this.weatherSlot);
@@ -675,9 +676,9 @@ class PlannedJob {
 
 /// Places each job in the earliest suitable slot inside working hours.
 ///
-/// Longer jobs are placed first, and one crew never gets two overlapping
+/// Longer jobs are placed first, and one assignee never gets two overlapping
 /// jobs. Whole-working-period tasks (site access) check the period only and
-/// do not occupy the crew.
+/// do not occupy the assignee.
 List<PlannedJob> planDay({
   required List<WeatherRow> rows,
   required List<PlanJob> jobs,
@@ -700,7 +701,7 @@ List<PlannedJob> planDay({
   for (final i in order) {
     final job = jobs[i];
     final ok = okByTask.putIfAbsent(job.task.id, () => suitableStepTimes(rows, job.task));
-    final crew = job.crew.trim().toLowerCase();
+    final who = job.assignee.trim().toLowerCase();
     weatherSlots[i] = earliestSlot(
       okTimes: ok,
       from: workStart,
@@ -712,10 +713,10 @@ List<PlannedJob> planDay({
       from: workStart,
       to: workEnd,
       required: requiredFor(job),
-      busy: busy[crew] ?? const [],
+      busy: busy[who] ?? const [],
     );
     if (slot != null && !job.task.coversWorkingPeriod) {
-      (busy[crew] ??= []).add(slot);
+      (busy[who] ??= []).add(slot);
     }
     slots[i] = slot;
   }
@@ -822,8 +823,70 @@ Assessment checkTask({
       periodEnd: periodEnd,
     );
 
+// ---------------------------------------------------------------------------
+// Yellow warning.
+//
+// A limit that breaks shortly before or after the planned work, far enough
+// ahead that the forecast may still move. It never changes Go, Delay or
+// No-Go. The 4 h margin and 6 h lead time come from a study of weather
+// fronts in Australia: a first estimate, not a standard.
+// ---------------------------------------------------------------------------
+
+/// How far before the planned start and after the planned end is watched.
+const Duration yellowWarningMargin = Duration(hours: 4);
+
+/// Only forecast steps at least this long after the check count.
+const Duration yellowWarningLeadTime = Duration(hours: 6);
+
+/// The first step from [yellowWarningMargin] before [plannedStart] to
+/// [yellowWarningMargin] after the planned end where a limit of [task] is
+/// exceeded, counting only steps at least [yellowWarningLeadTime] after
+/// [now]. Uses the organisers' limits, like [checkTask]. A missing value is
+/// not counted as exceeded. Null when no step qualifies.
+StepCheck? yellowWarningStep({
+  required List<WeatherRow> rows,
+  required TaskRule task,
+  required DateTime plannedStart,
+  required Duration required,
+  required DateTime now,
+}) {
+  final from = plannedStart.subtract(yellowWarningMargin);
+  final to = plannedStart.add(required).add(yellowWarningMargin);
+  final earliest = now.toUtc().add(yellowWarningLeadTime);
+  final limits = task.organiserRule.limits;
+  for (final row in rows) {
+    if (row.time.isBefore(earliest) || row.time.isBefore(from) || row.time.isAfter(to)) continue;
+    final breaches = <LimitBreach>[];
+    for (final limit in limits) {
+      final value = limit.valueIn(row.values);
+      if (value != null && !limit.isSatisfied(value)) breaches.add(LimitBreach(limit, value));
+    }
+    if (breaches.isNotEmpty) return StepCheck(row.time, breaches);
+  }
+  return null;
+}
+
+/// The earliest slot of [required] in [from, to] where every organiser limit
+/// of [task] holds, starting at least [yellowWarningLeadTime] after [now].
+TimeSlot? rescheduleSlot({
+  required List<WeatherRow> rows,
+  required TaskRule task,
+  required DateTime from,
+  required DateTime to,
+  required Duration required,
+  required DateTime now,
+}) {
+  final notBefore = now.toUtc().add(yellowWarningLeadTime);
+  return earliestSlot(
+    okTimes: suitableStepTimes(rows, task.organiserRule),
+    from: from.isAfter(notBefore) ? from : notBefore,
+    to: to,
+    required: required,
+  );
+}
+
 extension AssessmentTimes on Assessment {
-  /// The end of the work slot: the crew must be on the ground by then.
+  /// The end of the work slot: the technician must be on the ground by then.
   DateTime? get beDownBy => workSlot?.end;
 
   /// The longest run of suitable weather in the assessed period.
