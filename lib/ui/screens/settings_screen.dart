@@ -138,6 +138,19 @@ class SettingsScreen extends StatelessWidget {
                     : 'Opens your phone app with the number filled in.',
               ),
             ],
+            const SectionHeader('Forecast'),
+            InsetCard(children: [
+              ListRow(
+                title: 'Detailed nearby weather (slow)',
+                detail: 'Checks the weather around the site on the finest grid. '
+                    'Off: a quick check that answers in a few seconds.',
+                trailing: Switch.adaptive(
+                  key: const ValueKey('detailed-nearby'),
+                  value: app.detailedNearbyWeather,
+                  onChanged: app.setDetailedNearbyWeather,
+                ),
+              ),
+            ]),
             const SectionHeader('Records'),
             InsetCard(children: [
               ListRow(

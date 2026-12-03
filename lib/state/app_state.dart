@@ -315,6 +315,7 @@ class AppState extends ChangeNotifier {
     final savedTask = prefs.getString(_taskKey);
     final savedLanguage = prefs.getString(_languageKey);
     state.developerMode = prefs.getBool(_developerModeKey) ?? false;
+    state.detailedNearbyWeather = prefs.getBool(_detailedNearbyKey) ?? false;
     state.language = AiLanguage.values.firstWhere(
       (l) => l.name == savedLanguage,
       orElse: () => AiLanguage.english,
@@ -679,7 +680,11 @@ class AppState extends ChangeNotifier {
           variables: rules.variables,
           cache: cache,
         );
-        final field = await _loadAreaField(site, task, from, to);
+        // Fast mode: the site's own forecast; the 7-day area download
+        // (~40 MB) only in detailed mode.
+        final field = detailedNearbyWeather
+            ? await _loadAreaField(site, task, from, to)
+            : null;
         suggested = _findAreaSafeSlot(
           rows: later.rows,
           task: task,
@@ -709,6 +714,24 @@ class AppState extends ChangeNotifier {
   /// Regional checks already done, so checking the same task again does not
   /// download the area again. The forecast is fixed (CLAUDE.md §5).
   final Map<String, RegionCheck> _regionCache = {};
+
+  static const _detailedNearbyKey = 'detailed_nearby_weather';
+
+  /// Off (default): nearby weather on a ~10 km grid around the work hours,
+  /// and the "next suitable start" from the site's own forecast. On: the
+  /// API's full 3 km grid, also for the 7-day suggestion (up to ~50 MB,
+  /// ~20 s per check). Set in Settings.
+  bool detailedNearbyWeather = false;
+
+  Future<void> setDetailedNearbyWeather(bool on) async {
+    detailedNearbyWeather = on;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_detailedNearbyKey, on);
+  }
+
+  DownloadBudget get _regionBudget =>
+      detailedNearbyWeather ? DownloadBudget.standard : DownloadBudget.fast;
   final Map<String, Future<RegionField>> _regionFieldCache = {};
 
   bool _hasNearbyLimits(TaskRule task) => task.organiserRule.limits.any(
@@ -739,7 +762,7 @@ class AppState extends ChangeNotifier {
     if (phoneDataOff) throw const NoDataSignal();
 
     final key =
-        '${site.id}|${task.id}|${from.millisecondsSinceEpoch}|${to.millisecondsSinceEpoch}';
+        '${site.id}|${task.id}|${from.millisecondsSinceEpoch}|${to.millisecondsSinceEpoch}|$detailedNearbyWeather';
     var pending = _regionFieldCache[key];
     if (pending == null) {
       pending = loadRegionField(
@@ -747,6 +770,7 @@ class AppState extends ChangeNotifier {
         limits: task.organiserRule.limits,
         from: from,
         to: to,
+        budget: _regionBudget,
       );
       _regionFieldCache[key] = pending;
     }
@@ -821,7 +845,7 @@ class AppState extends ChangeNotifier {
     final earliest = now.toUtc().add(yellowWarningLeadTime);
     final key =
         '${site.id}|${task.id}|${from.millisecondsSinceEpoch}|${to.millisecondsSinceEpoch}|'
-        '${earliest.millisecondsSinceEpoch}';
+        '${earliest.millisecondsSinceEpoch}|$detailedNearbyWeather';
     final cached = _regionCache[key];
     if (cached != null) return cached;
     final result = await checkRegion(
@@ -832,6 +856,7 @@ class AppState extends ChangeNotifier {
       earliest: earliest,
       taskFrom: plannedStart,
       taskTo: plannedStart.add(need),
+      budget: _regionBudget,
     );
     for (final r in result.requests) {
       debugPrint('[nearby weather] $r');
@@ -913,7 +938,9 @@ class AppState extends ChangeNotifier {
       variables: rules.variables,
       cache: cache,
     );
-    final field = await _loadAreaField(site, task, from, to);
+    final field = detailedNearbyWeather
+        ? await _loadAreaField(site, task, from, to)
+        : null;
     return _findAreaSafeSlot(
       rows: snapshot.rows,
       task: task,

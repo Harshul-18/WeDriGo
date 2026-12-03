@@ -60,6 +60,11 @@ class DownloadBudget {
   /// At most 50 MB per area, down to the API's 3 km grid (289 points in the
   /// upstream box), sent as parallel requests of [regionChunkPoints].
   static const standard = DownloadBudget(maxBytes: 50000000, maxPoints: 400);
+
+  /// The default: at most 5 MB and 36 points per area (about every 10 km
+  /// across the 50 km box). Weather coming from 50 km away does not need the
+  /// 3 km grid, and the check answers in seconds instead of ~20 s.
+  static const fast = DownloadBudget(maxBytes: 5000000, maxPoints: 36);
 }
 
 /// Most points in one request; more points are split into parallel requests
